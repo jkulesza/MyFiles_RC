@@ -2,6 +2,16 @@
 # Generic customizations.
 ################################################################################
 
+# Guard against being sourced more than once (this file is reached via both
+# .bashrc and the .bash_profile symlink, and again through .zshrc.local).
+# Without this, $PATH entries are duplicated and ssh-agent is launched twice.
+[[ -n $__RC_LOCAL_LOADED ]] && return
+__RC_LOCAL_LOADED=1
+
+# zsh leaves HOSTNAME unset (it populates HOST instead), which would cause the
+# machine-specific blocks below to never match.  Normalize it for both shells.
+: "${HOSTNAME:=$(hostname)}"
+
 export RCGITDIR=$HOME/GIT/MyFiles_RC
 export BREWDIR=/opt/homebrew
 
@@ -121,11 +131,6 @@ elif [[ `uname` == 'Linux' ]]; then
   source $HOME/.bashrc.os_linux
 fi
 
-if [ -f ~/.ssh/id_rsa ]; then
-  eval "$(ssh-agent -s)" &> /dev/null
-  ssh-add ~/.ssh/id_rsa &> /dev/null
-fi
-
 ################################################################################
 # Machine-specific customizations.
 ################################################################################
@@ -239,7 +244,12 @@ sshgo() {
   if [ -n "$PS1" ]; then
     if ! [ -n "$TMUX" ]; then
       eval "$(ssh-agent -s)" &> /dev/null
-      eval "ssh-add ~/.ssh/id_rsa" &> /dev/null
+      if [[ `uname` == 'Darwin' ]]; then
+        # Store/retrieve the passphrase via the macOS keychain.
+        eval "ssh-add --apple-use-keychain ~/.ssh/id_rsa" &> /dev/null
+      else
+        eval "ssh-add ~/.ssh/id_rsa" &> /dev/null
+      fi
     fi
   fi
 }
