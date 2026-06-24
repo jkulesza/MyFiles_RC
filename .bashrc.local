@@ -1,13 +1,9 @@
-# Pull in HPC /etc/bashrc settings.
-if [ -f /etc/bashrc ]; then
-  source /etc/bashrc
-fi
-
 ################################################################################
 # Generic customizations.
 ################################################################################
 
-export RCGITDIR=$HOME/MyFiles_RC
+export RCGITDIR=$HOME/GIT/MyFiles_RC
+export BREWDIR=/opt/homebrew
 
 alias :q=exit
 

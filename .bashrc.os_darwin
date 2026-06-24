@@ -1,8 +1,8 @@
 #!/bin/bash
 
-export BREWDIR="/opt/homebrew"
-export ANACONDADIR="$HOME/Applications/anaconda312_2024_10"
+export PATH=$BREWDIR/bin:$PATH
 export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"
+export PATH=/opt/homebrew/opt/python3/libexec/bin:$PATH
 
 alias ls='ls -G'
 alias la='ls -al'
