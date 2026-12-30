@@ -29,8 +29,7 @@ Text inside programs follows `scale`, for programs opened after a reload; set
 (`lock_on_sleep`).
 
 Do not run a system-wide key remapper such as keyd alongside this: it changes
-Cmd before fvwm sees it. If `configure_xfce_mac_keybindings.sh` was used, run it
-with `--uninstall`.
+Cmd before fvwm sees it.
 
 ## Shortcuts
 
