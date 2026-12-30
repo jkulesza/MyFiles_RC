@@ -36,7 +36,7 @@
 	rebase = true
 [core]
 	trustctime = false
-	excludesfile = /Users/jkulesza/.gitignore_global
+	excludesfile = ~/.gitignore_global
 [pager]
   branch = false
 [rerere]

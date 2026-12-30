@@ -1,0 +1,19 @@
+# macOS-specific zsh customization; sourced by .zshrc.local before oh-my-zsh.
+# Settings shared with bash belong in .bashrc.os_darwin.
+
+# oh-my-zsh renamed its "osx" plugin to "macos"; use whichever is present.
+if [[ -d $ZSH/plugins/macos ]]; then
+  plugins+=(macos)
+else
+  plugins+=(osx)
+fi
+
+# Called after oh-my-zsh is loaded.
+zshrc_os_late() {
+  if [[ -f $BREWDIR/bin/gls ]]; then
+    alias ls='ls -G --color'
+  fi
+  export CLICOLOR=1
+  export LSCOLORS="ExFxcxdxbxegedabagacad"
+  export PATH=$HOME/Applications/brew/bin:$PATH
+}

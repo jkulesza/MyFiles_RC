@@ -5,17 +5,25 @@ alias ls='ls --color=auto'
 alias ll='ls --color -l'
 
 # Silence bell.
-set bell-style none
-xset b off
-setterm -blength 0
+if [[ -n $BASH_VERSION && $- == *i* ]]; then
+  bind 'set bell-style none'
+fi
+if [[ $TERM == linux ]]; then
+  # Only the virtual console supports this.
+  setterm --blength 0
+fi
 
-# Disable the screensaver and prevent screen blanking.
-xset s off
-xset s noblank
+# X settings; skipped when there is no display (e.g., console or SSH).
+if [[ -n $DISPLAY ]] && command -v xset &> /dev/null; then
+  xset b off
+  # Disable the screensaver and prevent screen blanking.
+  xset s off
+  xset s noblank
+fi
 
 # Handle backspacing appropriately.
 if [ -t 0 ]; then
-   stty erase ^?
+   stty erase '^?'
 fi
 
 ulimit -l unlimited 2> /dev/null

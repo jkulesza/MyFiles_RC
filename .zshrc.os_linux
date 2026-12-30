@@ -1,0 +1,7 @@
+# Linux-specific zsh customization; sourced by .zshrc.local before oh-my-zsh.
+# Settings shared with bash belong in .bashrc.os_linux.
+
+# Add Linux-only oh-my-zsh plugins with, e.g., plugins+=(debian).
+
+# To override something oh-my-zsh sets, define a function named zshrc_os_late;
+# it is called after oh-my-zsh is loaded (see .zshrc.os_darwin).

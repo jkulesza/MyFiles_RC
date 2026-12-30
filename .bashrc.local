@@ -13,7 +13,6 @@ __RC_LOCAL_LOADED=1
 : "${HOSTNAME:=$(hostname)}"
 
 export RCGITDIR=$HOME/GIT/MyFiles_RC
-export BREWDIR=/opt/homebrew
 
 alias :q=exit
 
@@ -60,6 +59,11 @@ export PYTHONDONTWRITEBYTECODE=1
 # If available, set matplotlib defaults.
 if [ -f $RCGITDIR/matplotlibrc ]; then
   export MATPLOTLIBRC=$RCGITDIR
+fi
+
+# User-installed executables (e.g., pip --user, pipx, claude).
+if [[ -d "$HOME/.local/bin" && ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
+  export PATH="$HOME/.local/bin:$PATH"
 fi
 
 # Configure custom aliases in $HOME/bin.
@@ -125,10 +129,12 @@ export HISTCONTROL=ignoreboth:erasedups
 # OS-specific customization.
 ################################################################################
 
-if [[ `uname` == 'Darwin' ]]; then
-  source $HOME/.bashrc.os_darwin
-elif [[ `uname` == 'Linux' ]]; then
-  source $HOME/.bashrc.os_linux
+# Name of the current OS in lowercase (e.g., "linux" or "darwin").  This selects
+# the .bashrc.os_* file here and the .zshrc.os_* file in .zshrc.local.
+RC_OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+
+if [[ -f $HOME/.bashrc.os_$RC_OS ]]; then
+  source $HOME/.bashrc.os_$RC_OS
 fi
 
 ################################################################################
@@ -244,12 +250,8 @@ sshgo() {
   if [ -n "$PS1" ]; then
     if ! [ -n "$TMUX" ]; then
       eval "$(ssh-agent -s)" &> /dev/null
-      if [[ `uname` == 'Darwin' ]]; then
-        # Store/retrieve the passphrase via the macOS keychain.
-        eval "ssh-add --apple-use-keychain ~/.ssh/id_rsa" &> /dev/null
-      else
-        eval "ssh-add ~/.ssh/id_rsa" &> /dev/null
-      fi
+      # SSH_ADD_OPTS is set, where needed, in the .bashrc.os_* files.
+      ssh-add $SSH_ADD_OPTS ~/.ssh/id_rsa &> /dev/null
     fi
   fi
 }
@@ -402,11 +404,6 @@ pdf_join() {
 
 rename_remove_spaces() {
   mv "$1" `echo $1 | tr ' ' '_'`
-}
-
-syncmusic() {
-  rsync -avzPc --delete ~/Dropbox/MUSIC/* /Volumes/MUSIC/.
-  cd /Volumes/MUSIC && rm -rf .Spotlight-V100 .fseventsd .Trashes .DS_Store
 }
 
 rename_fidelity() {

@@ -1,5 +1,6 @@
 #!/bin/bash
 
+export BREWDIR=/opt/homebrew
 export PATH=$BREWDIR/bin:$PATH
 export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"
 export PATH=/opt/homebrew/opt/python3/libexec/bin:$PATH
@@ -22,3 +23,11 @@ fi
 if [ -d $HOME/RSync/photos/ ]; then
   alias rsyncphotos='rsync -azP --delete --exclude ".DS_Store" --exclude "@eaDir" $HOME/RSync/photos/. jkulesza@192.168.0.100:/volume1/RSync/photos/.'
 fi
+
+# Store/retrieve the SSH passphrase via the macOS keychain (used by sshgo).
+SSH_ADD_OPTS=--apple-use-keychain
+
+syncmusic() {
+  rsync -avzPc --delete ~/Dropbox/MUSIC/* /Volumes/MUSIC/.
+  cd /Volumes/MUSIC && rm -rf .Spotlight-V100 .fseventsd .Trashes .DS_Store
+}

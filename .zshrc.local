@@ -22,15 +22,18 @@ source $HOME/.zsh/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 
 plugins=(
   gitfast
-  osx
   vi-mode
 )
 
+# OS-specific customization.  RC_OS is set in .bashrc.local.  The file is sourced
+# before oh-my-zsh so that it can extend `plugins`.  Settings that must override
+# oh-my-zsh go in a function named zshrc_os_late, which is called afterward.
+if [[ -f $HOME/.zshrc.os_$RC_OS ]]; then
+  source $HOME/.zshrc.os_$RC_OS
+fi
+
 source $ZSH/oh-my-zsh.sh
 # Setup custom aliases.
-if [[ -f $BREWDIR/bin/gls ]]; then
-  alias ls='ls -G --color'
-fi
 alias la='ls -al'
 
 # Setup prompt for custom conda environment display (taking inspiration from the
@@ -67,8 +70,13 @@ bindkey ^F forward-char
 bindkey "^[OA" history-beginning-search-backward
 bindkey "^[OB" history-beginning-search-forward
 
-export CLICOLOR=1
-export LSCOLORS="ExFxcxdxbxegedabagacad"
-export PATH=$ANACONDADIR/bin:$PATH
-export PATH=$HOME/Applications/brew/bin:$PATH
+if [[ -n $ANACONDADIR ]]; then
+  export PATH=$ANACONDADIR/bin:$PATH
+fi
+
+# Apply OS-specific settings that must override oh-my-zsh.
+if (( $+functions[zshrc_os_late] )); then
+  zshrc_os_late
+  unfunction zshrc_os_late
+fi
 
