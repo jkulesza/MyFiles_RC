@@ -5,3 +5,6 @@
 
 # To override something oh-my-zsh sets, define a function named zshrc_os_late;
 # it is called after oh-my-zsh is loaded (see .zshrc.os_darwin).
+
+# Clear the screen with Cmd+K, which mac-keys.sh sends as Ctrl+Alt+K.
+bindkey -M viins '^[^K' clear-screen
