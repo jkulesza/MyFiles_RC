@@ -47,6 +47,11 @@ is_excluded() {
     .git|.gitignore|.gitmodules|.gitattributes|.github) return 0 ;;
     .claude|.idea|.vscode|.DS_Store|._*|*.swp|*.swo|*~|*.bak) return 0 ;;
   esac
+  # .Xmodmap uses macOS key codes; on Linux it would turn F1 into Control and
+  # break Num Lock.
+  if [ "$1" = .Xmodmap ] && [ "$(uname -s)" = Linux ]; then
+    return 0
+  fi
   return 1
 }
 
