@@ -584,7 +584,7 @@ class Shell:
     def save_shot(self, pb, copy):
         d = (GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP)
              or GLib.get_home_dir())
-        name = time.strftime("Screenshot %Y-%m-%d at %-I.%M.%S %p")
+        name = time.strftime("Screenshot %Y-%m-%d at %H.%M.%S")
         path = os.path.join(GLib.get_user_runtime_dir() if copy else d,
                             name + ".png")
         n = 2
