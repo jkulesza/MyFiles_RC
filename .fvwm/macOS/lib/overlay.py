@@ -542,6 +542,10 @@ class Mission(Popup):
         self.arrange()
         self.connect("motion-notify-event", self._motion)
 
+    @staticmethod
+    def space_height(kit):
+        return kit.px(118) - kit.px(40)
+
     def arrange(self):
         """Choose the row count that shows the windows largest."""
         px, n = self.kit.px, len(self.cards)
@@ -594,7 +598,7 @@ class Mission(Popup):
 
     def spaces(self):
         px = self.kit.px
-        h = self.strip - px(40)
+        h = self.space_height(self.kit)
         w = h * self.w / self.h
         gap = px(18)
         x = (self.w - SPACES * w - (SPACES - 1) * gap) / 2
@@ -671,12 +675,30 @@ class Mission(Popup):
         c.get_source().set_filter(cairo.FILTER_FAST)
         c.paint()
         c.restore()
-        for win in self.shell.stacked(i):
-            gx, gy, gw, gh = win.get_client_window_geometry()
-            rounded(c, x + (gx - k.mon.x) * s, y + (gy - k.mon.y) * s, gw * s,
-                    gh * s, 2)
-            c.set_source_rgba(*hexrgb(k.t.c["window"]), .95)
-            c.fill_preserve()
+        for win in reversed(self.shell.stacked(i)):     # topmost window last
+            pic = self.shell.thumbs.get(win)
+            gx, gy, gw, gh = pic[1] if pic else win.get_client_window_geometry()
+            gx, gy = x + (gx - k.mon.x) * s, y + (gy - k.mon.y) * s
+            gw, gh = max(1, gw * s), max(1, gh * s)
+            c.save()
+            rounded(c, gx, gy, gw, gh, 2)
+            c.clip()
+            if pic:
+                c.translate(gx, gy)
+                c.scale(gw / pic[0].get_width(), gh / pic[0].get_height())
+                c.set_source_surface(pic[0], 0, 0)
+                c.paint()
+            else:           # not seen since the shell started
+                c.set_source_rgb(*hexrgb(k.t.c["window"]))
+                c.paint()
+                t = round(min(px(28), gw * .6, gh * .6))
+                if t > 5:
+                    c.set_source_surface(
+                        k.app_tile(self.shell.apps.app_for(win), t),
+                        gx + (gw - t) / 2, gy + (gh - t) / 2)
+                    c.paint()
+            c.restore()
+            rounded(c, gx, gy, gw, gh, 2)
             c.set_source_rgba(0, 0, 0, .3)
             c.set_line_width(.7)
             c.stroke()

@@ -35,6 +35,7 @@ from overlay import Hud, Launchpad, Mission, Spotlight, Switcher
 from selector import Selector
 from sleeplock import SleepLock
 from snap import Snap
+from thumbs import Thumbs
 from titlebar import FullTitle
 from wallpaper import Wallpaper
 from shortcuts import translate
@@ -64,6 +65,7 @@ class Shell:
             ms, lambda: f() and False))
         self.apps = Apps()
         self.shots = {}
+        self.iconified = set()
         self.shown_desktop = []
         self.peek = False
 
@@ -79,8 +81,10 @@ class Shell:
 
         self.wallpaper = Wallpaper(self)
         self.snap = Snap(self)
-        self.screen.connect("window-closed",
-                            lambda _s, w: self.snap.forget(w))
+        self.thumbs = Thumbs(self, Mission.space_height(self.kit))
+        for user in (self.snap, self.thumbs):
+            self.screen.connect("window-closed",
+                                lambda _s, w, user=user: user.forget(w))
         self.pending = 0
         for sig in ("window-opened", "window-closed"):
             self.screen.connect(sig, self._windows_changed)
@@ -102,6 +106,7 @@ class Shell:
             except GLib.Error as e:
                 print("MacShell: no lock on sleep:", e.message)
         self.fv.ready()
+        self.fv.send("All (Iconic) SendToModule MacShell iconified $[w.id]")
 
     # ---- events
     def _from_fvwm(self, _fd, _cond):
@@ -141,6 +146,7 @@ class Shell:
         if cls == "macshell" and self.win in self.stacked():
             return      # a menu or panel is open; the program is still current
         self.win = win
+        self.thumbs.soon()
         app = self.apps.focused(win)
         self.front = app
         self.bar.set_app(app)
@@ -206,6 +212,10 @@ class Shell:
             self.command("desktop")
 
     # ---- helpers
+    def busy(self):
+        """True while a panel or overlay covers the windows."""
+        return bool(Popup.current)
+
     def work_area(self):
         """Top and bottom of the space between the menu bar and Dock."""
         m = self.kit.mon
@@ -241,7 +251,12 @@ class Shell:
         return GdkX11.x11_get_server_time(self.bar.get_window())
 
     def minimized(self, w):
-        return w.is_minimized() or self.keys.iconic(w.get_xid())
+        """fvwm drops the hint behind is_minimized() when it restarts, so it
+        is asked at startup which windows were minimised by then."""
+        xid = w.get_xid()
+        if xid in self.iconified and self.keys.viewable(xid):
+            self.iconified.discard(xid)
+        return w.is_minimized() or xid in self.iconified
 
     def space(self):
         ws = self.screen.get_active_workspace()
@@ -405,6 +420,8 @@ class Shell:
                 shot = self.capture(w.get_xid())
                 if shot:
                     self.shots[w.get_xid()] = shot
+            if not app:
+                self.thumbs.take(wins)
             m = Mission(self, app)
             m.on_close = self.shots.clear
             m.open()
@@ -430,6 +447,10 @@ class Shell:
         if Gdk.error_trap_pop():
             return None
         return shot
+
+    def do_iconified(self, xid):
+        self.iconified.add(int(xid, 16))
+        self._windows_changed()
 
     def do_expose(self, key):
         app = self.apps.running.get(key) if key else self.front

@@ -18,10 +18,23 @@ X.XDefaultRootWindow.argtypes = [C.c_void_p]
 X.XKeysymToKeycode.argtypes = [C.c_void_p, XID]
 X.XKeysymToKeycode.restype = C.c_ubyte
 X.XQueryKeymap.argtypes = [C.c_void_p, C.c_char_p]
-X.XInternAtom.argtypes = [C.c_void_p, C.c_char_p, C.c_int]
-X.XInternAtom.restype = XID
-X.XGetWindowProperty.argtypes = [
-    C.c_void_p, XID, XID, C.c_long, C.c_long, C.c_int, XID] + [C.c_void_p] * 5
+
+
+class Attributes(C.Structure):          # XWindowAttributes
+    _fields_ = [(n, C.c_int) for n in ("x", "y", "width", "height", "border",
+                                       "depth")] \
+        + [("visual", C.c_void_p), ("root", XID)] \
+        + [(n, C.c_int) for n in ("klass", "bit_gravity", "win_gravity",
+                                  "backing_store")] \
+        + [("planes", C.c_ulong), ("pixel", C.c_ulong),
+           ("save_under", C.c_int), ("colormap", XID),
+           ("map_installed", C.c_int), ("map_state", C.c_int),
+           ("all_events", C.c_long), ("your_events", C.c_long),
+           ("no_propagate", C.c_long), ("override", C.c_int),
+           ("screen", C.c_void_p)]
+
+
+X.XGetWindowAttributes.argtypes = [C.c_void_p, XID, C.POINTER(Attributes)]
 X.XSync.argtypes = [C.c_void_p, C.c_int]
 X.XFree.argtypes = [C.c_void_p]
 X.XQueryTree.argtypes = [C.c_void_p, XID, C.POINTER(XID), C.POINTER(XID),
@@ -45,7 +58,6 @@ class XKeys:
         self.root = X.XDefaultRootWindow(self.d)
         self.later = later
         self.mods = {k for k in map(self.code, MODS) if k}
-        self.wm_state = X.XInternAtom(self.d, b"WM_STATE", 0)
         self.redirected = False
 
     def code(self, name):
@@ -153,22 +165,11 @@ class XKeys:
             xid = parent.value
         return xid
 
-    def iconic(self, xid):
-        """True if a window is minimised, according to ICCCM WM_STATE.
-
-        fvwm drops the newer _NET_WM_STATE_HIDDEN hint when it restarts, so
-        that hint (which Wnck relies on) is not enough.
-        """
-        t, f, n, left = XID(), C.c_int(), C.c_ulong(), C.c_ulong()
-        data = C.c_void_p()
-        X.XGetWindowProperty(self.d, xid, self.wm_state, 0, 1, 0, 0,
-                             C.byref(t), C.byref(f), C.byref(n), C.byref(left),
-                             C.byref(data))
-        if not data:
-            return False
-        state = C.cast(data, C.POINTER(C.c_long))[0] if n.value else 0
-        X.XFree(data)
-        return state == 3
+    def viewable(self, xid):
+        """True if a window is on the screen, even behind others."""
+        a = Attributes()
+        return bool(X.XGetWindowAttributes(self.d, xid, C.byref(a))
+                    and a.map_state == 2)
 
     def redirect(self, on):
         """Have the server keep whole-window contents, for previews."""
