@@ -1,7 +1,14 @@
 "vim:fdm=marker
 
+" Compatibility: works with Vim 7.3 and newer, including minimal builds without
+" +eval (e.g., Debian's vim-tiny).  Those builds skip everything from "if" to the
+" matching "endif", so "if 1" hides let/call/function/etc. from them.  Keep such
+" commands inside an "if"; plain "set" and "map" lines are fine anywhere.
+set nocompatible                                                                                                        " This is vim, not vi...
+
                                                                                                                      " Plugins {{{
 " Permit Pathogen to operate except for blacklisted plugins.
+if 1
 let g:pathogen_blacklist = []
 call add(g:pathogen_blacklist, 'vim-autotag')
 call add(g:pathogen_blacklist, 'black')
@@ -21,6 +28,7 @@ autocmd VimEnter *
 \|     exe "AnsiEsc"
 \|   endif
 \| endif
+endif
 
 " Add fzf.
 set rtp+=$HOME/Applications/brew/opt/fzf
@@ -28,19 +36,22 @@ set rtp+=$HOME/Applications/brew/opt/fzf
                                                                                                                      " }}}
                                                                                                                      " Preliminaries {{{
 nnoremap <SPACE> <Nop>
+if 1
 let mapleader=" "                                                                                                       " Use a 'better' leader key
 let maplocalleader=" "                                                                                                  " Use a 'better' leader key
 syntax on                                                                                                               " Enable syntax highlighting
 let g:python_highlight_all = 1
+endif
 filetype plugin on                                                                                                      " Enable filetype-specific plugin loading (e.g., for nerdcommenter)
-set nocompatible                                                                                                        " This is vim, not vi...
 set fileformat=unix                                                                                                     " Set UNIX file format
 set encoding=utf-8 fileencoding=utf-8 termencoding=utf-8                                                                " Set file encodings
 set timeoutlen=100 ttimeoutlen=100                                                                                      " Set timeout lengths for 'esc'
 set hidden                                                                                                              " Set ability to edit multiple files with :bufdo
 set lazyredraw                                                                                                          " Don't redraw the screen while executing non-typed commands
 set nomore                                                                                                              " Disable pager to prevent stoppages during bulk operations
-set re=1                                                                                                                " Change RegEx engine (seems faster for Fortran with syntax highlighting)
+if exists('+regexpengine')
+  set re=1                                                                                                                " Change RegEx engine (seems faster for Fortran with syntax highlighting)
+endif
 set viminfo='100,f1                                                                                                     " Save marks for last 100 files, save global marks
                                                                                                                      " }}}
                                                                                                                      " Backup / Swap / Undo File Behavior {{{
@@ -49,16 +60,21 @@ set backupskip=/tmp/*,/private/tmp/*                                            
 set noswapfile                                                                                                          " Do not create swap files
 set undofile                                                                                                            " Create a persistent undo file
 set undodir=$HOME/.vim_undo                                                                                             " Set persistent undo file directory
-silent !mkdir ~/.vim_undo > /dev/null 2>&1
+if exists('*mkdir') && !isdirectory($HOME.'/.vim_undo')
+  call mkdir($HOME.'/.vim_undo', 'p', 0700)                                                                             " Create undo directory if missing
+endif
                                                                                                                      " }}}
                                                                                                                      " Linewrapping & Text Formatting {{{
 set nowrap                                                                                                              " Do not wrap text (in the display) by default
 set textwidth=80                                                                                                        " Wrap text after 80 columns
-set formatoptions=lcroqnj                                                                                               " Wrap lines with white space, but do not insert line breaks
+set formatoptions=lcroqn                                                                                                " Wrap lines with white space, but do not insert line breaks
+if v:version > 703 || (v:version == 703 && has('patch541'))
+  set formatoptions+=j                                                                                                  " Remove comment leaders when joining lines
+endif
 set linebreak                                                                                                           " Wrap lines with white space, but do not insert line breaks
 set formatlistpat+=\\\|^\\*\\s*                                                                                         " Recognize asterisks as list items
 
-if exists ("set breakindent")
+if exists('+breakindent')
 	set breakindent                                                                                                       " Maintain indentation with autowrapping text
 endif
 set autoindent                                                                                                          " Do not unconditionally autoindent text without comment characters
@@ -71,13 +87,17 @@ set shiftwidth=2                                                                
 set shiftround                                                                                                          " Round indenting to nearest shiftwidth
 set softtabstop=2                                                                                                       " Set soft tab stop to 2 spaces
 set expandtab                                                                                                           " Turn tabs into spaces
+if 1
 autocmd BufWritePre * call StripTrailingWhitespaces()                                                                   " Automatically strip trailing whitespace from all lines upon save
+endif
 
+if 1
 let perl_fold=1                                                                                                         " Fold Perl subroutines
 let fortran_free_source=1                                                                                               " Assume free-format Fortran by default
 let fortran_have_tabs=1                                                                                                 " Correct highlighting per https://stackoverflow.com/a/9505434/5059002
 let fortran_fold=1                                                                                                      " Permit Fortran folding by default
 let g:markdown_folding=1                                                                                                " Permit markdown folding by default
+endif
 set foldopen-=block
                                                                                                                      " }}}
                                                                                                                      " Differencing {{{
@@ -118,11 +138,13 @@ set printfont=courier_new:h8:w5                                                 
 set printoptions=paper:letter,portrait:n,left:0.25in,right:0.25in,top:0.25in,bottom:0.25in
                                                                                                                      " }}}
                                                                                                                      " netrw Behavior {{{
+if 1
 let g:netrw_sort_sequence=''                                                                                            " Remove file extensions from sort considerations
 let g:netrw_sort_options='i'                                                                                            " Sort truly alphabetically (case insensitively)
 let g:netrw_liststyle='1'                                                                                               " List with sizes / dates (long)
 let g:netrw_keepdir='0'                                                                                                 " Let netrw directory wander from the current working directory
 let g:netrw_maxfilenamelen=72                                                                                           " Let netrw service longer file names than the default
+endif
                                                                                                                      " }}}
                                                                                                                      " Perform Coloring of Programming Danger Zone {{{
 set cursorline                                                                                                          " Highlight the current line
@@ -133,7 +155,7 @@ if has("gui_running")
    else
      autocmd BufWinEnter * let w:m2=matchadd('ErrorMsg', '\%>81v.\+', -1)
    endif
-else
+elseif exists('+colorcolumn')
      let &colorcolumn="81,".join(range(81,81),",")
 endif
 "autocmd FileType html,xml,cpp,fortran,python highlight OverLength ctermbg=red ctermfg=white guibg=#592929               " Highlight overlength columns.
@@ -148,7 +170,9 @@ autocmd Filetype python setlocal shiftwidth=4 tabstop=4 softtabstop=4           
 autocmd BufNewFile,BufFilePre,BufRead *.md setlocal filetype=markdown                                                   " Enable markdown behavior for .md files
 autocmd BufNewFile,BufRead,BufEnter *.lyx set filetype=lyx                                                              " Manually set LyX filetypes, mainly to avoid end of line fixups
 autocmd BufRead *.vimrc set foldmethod=marker                                                                           " Fold the .vimrc properly
+if 1
 autocmd BufWritePre *.py if exists(':Black') | execute ':Black' | endif                                                 " Apply black styling, if available
+endif
                                                                                                                      " }}}
                                                                                                                      " On-the-fly Spelling Correction and Quick Edit Customization {{{
 iab teh the
@@ -173,7 +197,7 @@ nnoremap <C-h> <C-w>h
 nnoremap <C-l> <C-w>l
 
 " Navigation mappings for builtin terminal support.
-if (v:version>=801)
+if has('terminal')
   tnoremap <C-j> <C-w>j
   tnoremap <C-k> <C-w>k
   tnoremap <C-h> <C-w>h
@@ -184,8 +208,10 @@ endif
 nnoremap <leader><Space> :FZF<CR>
 
 " Popup menu up/down navigation with j and k (not just Ctrl-N / Ctrl-P)
+if 1
 inoremap <expr> j pumvisible() ? "\<C-N>" : "j"
 inoremap <expr> k pumvisible() ? "\<C-P>" : "k"
+endif
 
 " F-Key Mappings
 imap <F1> <Nop>"                                                                                                        Unmap F1 from Help
@@ -225,6 +251,7 @@ endif
                                                                                                                      " }}}
                                                                                                                      " Custom Menus {{{
 " General Functions
+if has('menu')
 :10000menu Custom.Load\ \_gvimrc             :e $VIM\_gvimrc<CR>"                                                       Load _gvimrc File
 :10000menu Custom.Source\ \_gvimrc           :so $VIM\_gvimrc<CR>"                                                      Source _gvimrc File
 :10000menu Custom.-Sep1-                     :"                                                                         Separator
@@ -252,6 +279,7 @@ endif
 :10000menu Custom.Lowercase\ Line            Vu"                                                                        Lowercase Line
 :10000menu Custom.Uppercase\ Line            VU"                                                                        Uppercase Line
 :10000menu Custom.-Sep4-                     :"                                                                         Separator
+endif
                                                                                                                      " }}}
                                                                                                                      " Custom Functions {{{
 " Toggle line numbers rotating through the options: Off, Absolute, Relative
@@ -281,6 +309,7 @@ if (v:version >=704)
 endif
 
 " Automatically toggle paste for Terminal sessions
+if 1
 let &t_SI .= "\<Esc>[?2004h"
 let &t_EI .= "\<Esc>[?2004l"
 inoremap <special> <expr> <Esc>[200~ XTermPasteBegin()
@@ -289,16 +318,20 @@ function! XTermPasteBegin()
   set paste
   return ""
 endfunction
+endif
 
 " Jump to last position in file (ignoring git commit messages).
+if 1
 autocmd BufReadPost *
   \   if line("'\"") > 0 && line("'\"") <= line("$")
   \|    exe "normal! g`\""
   \|  endif
 autocmd FileType gitcommit au! BufEnter COMMIT_EDITMSG call setpos('.', [0, 1, 1, 0])
+endif
 
 " Strip trailing whitespace and return cursor to previous position.
 " http://stackoverflow.com/questions/35390415/cursor-jump-in-vim-after-save
+if 1
 function! StripTrailingWhitespaces()
   let blacklist = ['lyx']
   if index(blacklist, &filetype) == 0
@@ -318,6 +351,7 @@ endfun
 function! To_Hex()
   :%!xxd
 endfun
+endif
 
 " Save folds between sessions.
 " https://ebonhand.wordpress.com/2011/03/30/automatically-save-and-load-vim-views-folds/
@@ -332,6 +366,7 @@ endfun
 "   \|  endif
 " augroup END
                                                                                                                      " Load Skeleton Files {{{
+if 1
 augroup Shebang
 
   " The approach is taken here rather than using something like vim-skeletons
@@ -347,6 +382,7 @@ augroup Shebang
   autocmd BufNewFile *.alg.tex  execute "normal! ggdG" | r ~/.vim/skeletons/skeleton.alg.tex  | execute "normal! ggdd0"
 
 augroup END
+endif
                                                                                                                      " }}}
                                                                                                                      " Colorschemes {{{
 """"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
@@ -359,7 +395,9 @@ if exists("syntax on")
   syntax reset
 endif
 
+if 1
 let g:colors_name="mine"
+endif
 
 if g:colors_name == "mine"
 
@@ -438,6 +476,7 @@ if g:colors_name == "mine"
 endif
 
 " Make color table for easy reference.
+if 1
 function! PrePad(s,amt,...)
 " from http://stackoverflow.com/questions/4964772/string-formatting-padding-in-vim
     if a:0 > 0
@@ -471,6 +510,7 @@ endfunc
 
 " only enable default goofy highlighting in .vimrc
 autocmd VimEnter * if @% == '.vimrc' | call HighlightColors() | endif
+endif
 
 "ctermbg=000 #000000 ctermbg=001 #800000 ctermbg=002 #008000 ctermbg=003 #808000
 "ctermbg=004 #000080 ctermbg=005 #800080 ctermbg=006 #008080 ctermbg=007 #c0c0c0
