@@ -74,6 +74,7 @@ Trackpad, with three or four fingers (`gestures = no` to stop):
 | Swipe left / right in Launchpad (two fingers or more) | Turn the page |
 
 Two-finger gestures are left to programs: Firefox has back, forward and zoom.
+`natural_scrolling` in `settings.ini` sets which way two-finger scrolling goes.
 How far to swipe or pinch is set at the top of `lib/gestures.py`.
 
 Windows: drag one to the left or right edge of the screen to fill that half;

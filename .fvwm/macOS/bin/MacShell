@@ -37,6 +37,7 @@ from sleeplock import SleepLock
 from snap import Snap
 from thumbs import Thumbs
 from titlebar import FullTitle
+from touchpad import Scrolling
 from wallpaper import Wallpaper
 from shortcuts import translate
 from xkeys import XKeys
@@ -100,6 +101,9 @@ class Shell:
                           GLib.IO_IN | GLib.IO_HUP, self._from_fvwm)
         if self.cp.getboolean("general", "gestures", fallback=True):
             self.gestures = Popup.gestures = Gestures(self.do_gesture)
+        natural = self.cp.get("general", "natural_scrolling", fallback="auto")
+        if natural.strip().lower() in ("yes", "no"):
+            self.scrolling = Scrolling(natural.strip().lower() == "yes")
         if self.cp.getboolean("general", "lock_on_sleep", fallback=True):
             try:
                 self.sleeplock = SleepLock(lambda: self.command("lock"))
