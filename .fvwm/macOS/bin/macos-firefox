@@ -1,0 +1,78 @@
+#!/usr/bin/python3
+"""Give Firefox Mac-style window buttons.  Run once, then restart Firefox.
+
+Links firefox/userChrome.css into each Firefox profile and turns on the
+preference that makes Firefox read it.  With --remove, undoes both.
+"""
+import configparser
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CSS = os.path.join(ROOT, "firefox", "userChrome.css")
+PREF = ('user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", '
+        'true);  // macos-firefox\n')
+HOMES = [os.path.join(os.environ.get("XDG_CONFIG_HOME")
+                      or os.path.expanduser("~/.config"), "mozilla/firefox"),
+         os.path.expanduser("~/.mozilla/firefox")]
+
+
+def profiles():
+    for home in HOMES:
+        cp = configparser.ConfigParser(interpolation=None)
+        cp.read(os.path.join(home, "profiles.ini"))
+        for s in cp.sections():
+            path = cp.get(s, "Path", fallback="")
+            if s.startswith("Profile") and path:
+                path = os.path.join(home, path)
+                if os.path.isdir(path):
+                    yield path
+
+
+def ours(link):
+    return os.path.islink(link) and (
+        os.path.realpath(link) == os.path.realpath(CSS))
+
+
+def main():
+    remove = sys.argv[1:] == ["--remove"]
+    if sys.argv[1:] and not remove:
+        sys.exit(__doc__)
+    found = False
+    for p in profiles():
+        found = True
+        link = os.path.join(p, "chrome", "userChrome.css")
+        userjs = os.path.join(p, "user.js")
+        text = ""
+        if os.path.exists(userjs):
+            with open(userjs) as f:
+                text = f.read()
+        if remove:
+            if ours(link):
+                os.unlink(link)
+            if PREF in text:
+                text = text.replace(PREF, "")
+                if text:
+                    with open(userjs, "w") as f:
+                        f.write(text)
+                else:
+                    os.unlink(userjs)
+            print("removed from", p)
+            continue
+        if os.path.lexists(link) and not ours(link):
+            print(f"skipped {p}: it has its own userChrome.css.  Add to it:\n"
+                  f'  @import url("file://{CSS}");')
+            continue
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        if not ours(link):
+            os.symlink(CSS, link)
+        if PREF not in text:
+            with open(userjs, "a") as f:
+                f.write(("\n" if text and not text.endswith("\n") else "")
+                        + PREF)
+        print("installed in", p)
+    if not found:
+        sys.exit("No Firefox profile found; start Firefox once first.")
+
+
+main()

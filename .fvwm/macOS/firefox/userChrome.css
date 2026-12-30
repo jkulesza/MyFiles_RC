@@ -1,0 +1,57 @@
+/* Traffic-light window buttons for Firefox, which draws its own and ignores
+ * the GTK theme.  Sizes match the fvwm title bars: 12 point circles, 20 apart.
+ * bin/macos-firefox links this file into the Firefox profile. */
+
+.titlebar-buttonbox {
+  --titlebar-button-size: 12px !important;
+  --titlebar-button-spacing: 4px !important;
+  --titlebar-button-end-spacing: 4px !important;
+  margin-inline: 12px 8px !important;
+}
+
+.titlebar-button {
+  background: none !important;
+
+  > .toolbarbutton-icon {
+    box-sizing: border-box !important;
+    border: .5px solid var(--rim) !important;
+    border-radius: 50% !important;
+    background: var(--fill) center / 100% no-repeat !important;
+    transition: none !important;
+  }
+
+  &:hover:active > .toolbarbutton-icon {
+    filter: brightness(.8);
+  }
+}
+
+.titlebar-close {
+  --fill: #ff5f57;
+  --rim: #e0443e;
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M3.6 3.6l4.8 4.8M8.4 3.6l-4.8 4.8' stroke='%234d0000' stroke-opacity='.75' stroke-width='1.2' stroke-linecap='round'/></svg>");
+}
+
+.titlebar-min {
+  --fill: #febc2e;
+  --rim: #dea123;
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2.8 6h6.4' stroke='%235f3a00' stroke-opacity='.75' stroke-width='1.2' stroke-linecap='round'/></svg>");
+}
+
+.titlebar-max,
+.titlebar-restore {
+  --fill: #28c840;
+  --rim: #1aab29;
+  --glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M3.2 3.2h4L3.2 7.2zM8.8 8.8h-4L8.8 4.8z' fill='%23004d0a' fill-opacity='.75'/></svg>");
+}
+
+/* Grey in windows that are not in front, as on a Mac.  Firefox 162 does not
+ * notice this under fvwm3, so there the buttons keep their colours. */
+:root:-moz-window-inactive .titlebar-buttonbox:not(:hover) > .titlebar-button {
+  --fill: light-dark(#d3d3d3, #55565a);
+  --rim: light-dark(#c2c2c2, #5f6064);
+}
+
+/* Pointing at any of the three shows the symbols in all of them. */
+.titlebar-buttonbox:hover > .titlebar-button > .toolbarbutton-icon {
+  background-image: var(--glyph) !important;
+}

@@ -31,6 +31,9 @@ Text inside programs follows `scale`, for programs opened after a reload; set
 Do not run a system-wide key remapper such as keyd alongside this: it changes
 Cmd before fvwm sees it.
 
+Firefox draws its own window buttons. Run `bin/macos-firefox` once and restart
+Firefox to make them match (`--remove` undoes it).
+
 ## Shortcuts
 
 Cmd is the Super/Windows key, Option is Alt.
