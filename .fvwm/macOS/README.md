@@ -25,6 +25,14 @@ Choices made in the interface (dark mode, wallpaper, Dock contents) are kept in
 `state.ini`, which overrides `settings.ini`; delete it to start afresh.
 Your own fvwm commands can go in `local.config`.
 
+Text inside programs follows `scale`, for programs opened after a reload; set
+`program_dpi` to change it alone. The screen locks before the computer sleeps
+(`lock_on_sleep`).
+
+Do not run a system-wide key remapper such as keyd alongside this: it changes
+Cmd before fvwm sees it. If `configure_xfce_mac_keybindings.sh` was used, run it
+with `--uninstall`.
+
 ## Shortcuts
 
 Cmd is the Super/Windows key, Option is Alt.
@@ -38,7 +46,7 @@ Cmd is the Super/Windows key, Option is Alt.
 | Ctrl+Up or F3, Ctrl+Down | Mission Control, windows of this program |
 | Ctrl+Left / Right, Ctrl+1 to 4 | Change Space |
 | F4, F11 | Launchpad, show desktop |
-| Ctrl+Cmd+F | Full screen (top edge reveals the menu bar) |
+| Ctrl+Cmd+F | Full screen (top edge reveals the menu and title bars) |
 | Ctrl+Cmd+Left / Right / Up / C | Left half, right half, fill, centre |
 | Shift+Cmd+3 / 4 / 5 | Screenshot of screen, area, current window (add Ctrl to copy) |
 | Cmd+1 to 9, Shift+Cmd+[ / ] | Go to a tab, previous / next tab |
@@ -50,6 +58,20 @@ Cmd is the Super/Windows key, Option is Alt.
 | Ctrl+F2 | Menu bar from the keyboard |
 | Cmd+C, V, X, Z, A, S, F, T, N ... | Sent to programs as Ctrl shortcuts |
 | Cmd+click | Ctrl+click: open a link in a new tab, add to the selection |
+
+Trackpad, with three or four fingers (`gestures = no` to stop):
+
+| Gesture | Action |
+|---|---|
+| Swipe left / right | Next / previous Space |
+| Swipe up / down | Mission Control / windows of this program |
+| Pinch / spread | Launchpad / show desktop |
+
+Two-finger gestures are left to programs: Firefox has back, forward and zoom.
+How far to swipe or pinch is set at the top of `lib/gestures.py`.
+
+Dock: drag an icon sideways to move it. Dragging an open program that is not
+kept in the Dock keeps it there; letting go well above the Dock cancels.
 
 Mouse: the green button goes full screen; hold or right-click it for tiling,
 Option-click it (or double-click the title bar) to zoom. Drag with

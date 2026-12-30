@@ -20,6 +20,8 @@ class Item:
         self.bounce = 0         # time a launch bounce started
         self.x = self.w = 0
         self.size = 0
+        self.dx = self.dy = 0   # distance still to slide into place
+        self.pin = None         # its entry in the "pinned" setting
 
 
 class Dock(Gtk.Window):
@@ -61,6 +63,13 @@ class Dock(Gtk.Window):
         self.trash = Gio.File.new_for_uri("trash:///")
         self.trash_full = False
         self.pressed = None
+        self.origin = self.pointer = (0, 0)
+        self.drag = None            # the icon being dragged
+        self.home = []              # the order before the drag
+        self.grip = (0, 0)          # where it was grabbed, as a fraction
+        self.stale = False          # contents changed during the drag
+        self.connect("grab-broken-event", lambda *_a: self.drop(False))
+        self.connect("unmap", lambda *_a: self.drop(False))
         self.rebuild()
         self.realize()
         self.reshape()
@@ -74,21 +83,25 @@ class Dock(Gtk.Window):
             "dock", "pinned", fallback="").split(",") if p.strip()]
 
     def rebuild(self):
+        if self.drag:
+            self.stale = True
+            return
         apps, old = self.shell.apps, {(i.kind, i.key): i for i in self.items}
         out, seen = [], set()
 
-        def add(kind, key, name, info=None, win=None, app=None):
+        def add(kind, key, name, info=None, win=None, app=None,
+                pin=None):
             it = old.get((kind, key)) or Item(kind, key, name, info, win)
-            it.app, it.name, it.win = app, name, win
+            it.app, it.name, it.win, it.pin = app, name, win, pin
             if app and it.bounce and app.windows:
                 it.bounce = 0
             out.append(it)
         for p in self.pinned():
             if p == "launchpad":
-                add("launchpad", p, "Launchpad")
+                add("launchpad", p, "Launchpad", pin=p)
                 continue
             if p == "settings":
-                add("settings", p, "System Settings")
+                add("settings", p, "System Settings", pin=p)
                 continue
             info = apps.find(p)
             if not info:
@@ -99,7 +112,8 @@ class Dock(Gtk.Window):
             seen.add(key)
             run = apps.running.get(key)
             from apps import RENAME
-            add("app", key, RENAME.get(key, info.get_name()), info, app=run)
+            add("app", key, RENAME.get(key, info.get_name()), info, app=run,
+                pin=p)
         for key, a in apps.running.items():
             if key not in seen:
                 add("app", key, a.name, a.info, app=a)
@@ -176,7 +190,15 @@ class Dock(Gtk.Window):
             t = time.monotonic() - it.bounce
             lift = abs(math.sin(t * math.pi / .62)) * self.base * .55
         bottom = self.h - self.edge - self.pad - self.kit.px(2)
-        return bottom - it.size - lift + self.offset()
+        y = bottom - it.size - lift + self.offset()
+        if it is self.drag:
+            return max(0, min(y, self.pointer[1] - self.grip[1] * it.size))
+        return y + it.dy
+
+    def icon_x(self, it):
+        if it is self.drag:
+            return self.pointer[0] - self.grip[0] * it.size
+        return it.x + self.gap + it.dx
 
     # ---- painting
     def paint(self, c, mask=False):
@@ -202,7 +224,8 @@ class Dock(Gtk.Window):
             rounded(c, x + .5, y + .5, w - 1, self.pill_h - 1, r)
             c.set_source_rgba(*t.c["edge"])
             c.stroke()
-        for it in self.items:
+        # The dragged icon goes last, on top of the others.
+        for it in sorted(self.items, key=lambda i: i is self.drag):
             if it.kind == "sep":
                 if not mask:
                     c.set_source_rgba(*self.kit.fg, .28)
@@ -210,23 +233,23 @@ class Dock(Gtk.Window):
                                 self.pill_h - px(18))
                     c.fill()
                 continue
-            iy, s = self.icon_y(it), it.size
+            ix, iy, s = self.icon_x(it), self.icon_y(it), it.size
             img = self.surface(it, s)
             c.save()
-            c.translate(round(it.x + self.gap) if s == self.base
-                        else it.x + self.gap, round(iy) if s == self.base
-                        else iy)
+            c.translate(*((round(ix), round(iy)) if s == self.base
+                          else (ix, iy)))
             k = s / img.get_width()
             c.scale(k, k)
             c.set_source_surface(img, 0, 0)
             c.get_source().set_filter(cairo.FILTER_GOOD)
             c.paint()
-            if self.pressed is it and not mask:
+            if self.pressed is it and not self.drag and not mask:
                 c.set_source_rgba(0, 0, 0, .3)
                 c.mask_surface(img, 0, 0)
             c.restore()
-            if it.app and it.kind == "app" and not mask:
-                c.arc(it.x + it.w / 2, self.h - self.edge - px(3.4)
+            if (it.app and it.kind == "app" and it is not self.drag
+                    and not mask):
+                c.arc(it.x + it.w / 2 + it.dx, self.h - self.edge - px(3.4)
                       + self.offset(), px(1.8), 0, 7)
                 c.set_source_rgba(*self.kit.fg, .75)
                 c.fill()
@@ -329,12 +352,18 @@ class Dock(Gtk.Window):
         now = time.monotonic()
         dt, self.last = min(.05, now - self.last), now
         over = self.mouse is not None or self.menu_open
-        want = 1.0 if self.mouse is not None and not self.menu_open else 0.0
+        want = 1.0 if (self.mouse is not None and not self.menu_open
+                       and not self.drag) else 0.0
         hide = 1.0 if self.autohide and not over else 0.0
         self.zoom = self._toward(self.zoom, want, dt / .13)
         self.slide = self._toward(self.slide, hide, dt / .20)
-        bouncing = False
+        bouncing = sliding = False
         for it in self.items:
+            if it.dx or it.dy:
+                k = math.exp(-dt / .06)
+                it.dx = it.dx * k if abs(it.dx) > .5 else 0
+                it.dy = it.dy * k if abs(it.dy) > .5 else 0
+                sliding = True
             if it.bounce:
                 if now - it.bounce > 8 * .62:       # gave up waiting
                     it.bounce = 0
@@ -342,7 +371,8 @@ class Dock(Gtk.Window):
                     bouncing = True
         self.reshape()
         self.queue_draw()
-        if self.zoom == want and self.slide == hide and not bouncing:
+        if self.zoom == want and self.slide == hide and not (
+                bouncing or sliding):
             self.anim = 0
             if not want:
                 self.hover = None
@@ -362,13 +392,25 @@ class Dock(Gtk.Window):
         return None
 
     def _motion(self, _w, e):
+        self.pointer = (e.x, e.y)
+        if self.pressed and e.state & Gdk.ModifierType.BUTTON1_MASK:
+            if not self.drag and math.dist(
+                    self.pointer, self.origin) > self.kit.px(5):
+                self.lift(self.pressed)
+            if self.drag:
+                self.mouse, self.hover = e.x, None
+                self.arrange()
+                self.wake()
+                return True
+        elif self.drag:             # the release went astray
+            self.drop(False)
         self.mouse = e.x
         self.hover = self.at(e.x)
         self.wake()
         return True
 
     def _leave(self, _w, e):
-        if e.mode == Gdk.CrossingMode.NORMAL:
+        if e.mode == Gdk.CrossingMode.NORMAL and not self.drag:
             self.mouse = None
             self.hover = None
             self.wake()
@@ -379,8 +421,10 @@ class Dock(Gtk.Window):
         if not it:
             return True
         if e.button == 1 and not e.state & Gdk.ModifierType.CONTROL_MASK:
-            self.pressed = it
+            self.pressed, self.origin = it, (e.x, e.y)
             self.queue_draw()
+        elif self.pressed:
+            pass
         elif e.button == 3 or e.button == 1:
             self.context(it, e)
         elif e.button == 2 and it.info:
@@ -388,11 +432,100 @@ class Dock(Gtk.Window):
         return True
 
     def _release(self, _w, e):
+        if e.button != 1:
+            return True
+        if self.drag:
+            self.pointer = (e.x, e.y)
+            self.drop(True)
+            return True
         it, self.pressed = self.pressed, None
         self.queue_draw()
         if it and self.at(e.x) is it:
             self.click(it)
         return True
+
+    # ---- dragging icons to rearrange them
+    def lift(self, it):
+        if it.kind not in ("app", "launchpad", "settings") or not (
+                it.pin or it.info):
+            return
+        x, y = self.origin
+        self.grip = tuple(max(0, min(1, v / it.size)) for v in (
+            x - self.icon_x(it), y - self.icon_y(it)))
+        self.home = list(self.items)
+        self.drag = it
+
+    def away(self):
+        """Dragged well above the Dock: letting go changes nothing."""
+        return self.pointer[1] < self.h - self.edge - 3 * self.pill_h
+
+    def arrange(self):
+        """Put the dragged icon in the slot under the pointer."""
+        it = self.drag
+        others = [i for i in self.home if i is not it]
+        pins = sum(bool(i.pin) for i in others)
+        home = self.home.index(it)
+        slot = self.base + 2 * self.gap
+        rest = sum(self.kit.px(13) if i.kind == "sep" else slot
+                   for i in self.items)
+        to = max(0, int((self.pointer[0] - (self.w - rest) / 2) // slot))
+        if self.away():
+            to = home
+        elif to > pins:     # open programs that are not kept stay at the end
+            to = pins if it.pin else home
+        order = others[:to] + [it] + others[to:]
+        if order != self.items:
+            self.settle(order)
+
+    def settle(self, order):
+        """Change the order, letting each icon slide to its new place."""
+        self.layout()
+        was = {i: i.x for i in self.items}
+        self.items = order
+        self.layout()
+        for i in order:
+            if i in was and i is not self.drag:
+                i.dx += was[i] - i.x
+
+    def drop(self, keep):
+        it, self.pressed = self.drag, None
+        if not it:
+            return False
+        if keep:
+            self.arrange()
+        else:
+            self.settle(self.home)
+        x, y = self.icon_x(it), self.icon_y(it)
+        self.drag = None
+        it.dx = it.dy = 0
+        it.dx, it.dy = x - self.icon_x(it), y - self.icon_y(it)
+        if self.items != self.home:
+            self.keep_order(it)
+        elif self.stale:
+            self.rebuild()
+        self.home, self.stale = [], False
+        px, py = self.pointer
+        inside = keep and 0 <= px < self.w and (
+            self.h - self.edge - self.pill_h <= py < self.h)
+        self.mouse = px if inside and self.at(px) else None
+        self.hover = self.at(px) if inside else None
+        self.wake()
+        return False
+
+    def keep_order(self, it):
+        """Save the new order.  Pinned programs not installed are left in."""
+        ident = it.pin or it.key
+        pins = [p for p in self.pinned() if p != ident]
+        n = self.items.index(it)
+        after = next((i.pin for i in self.items[n + 1:] if i.pin), None)
+        before = next((i.pin for i in self.items[:n][::-1] if i.pin), None)
+        if after:
+            pins.insert(pins.index(after), ident)
+        elif before:
+            pins.insert(pins.index(before) + 1, ident)
+        else:
+            pins.append(ident)
+        self.save_pins(pins)
 
     def click(self, it):
         sh = self.shell
@@ -482,6 +615,9 @@ class Dock(Gtk.Window):
             pins.append(ident)
         else:
             pins = [p for p in pins if p != ident]
+        self.save_pins(pins)
+
+    def save_pins(self, pins):
         value = ", ".join(pins)
         self.shell.cp.set("dock", "pinned", value)
         save_state("dock", "pinned", value)

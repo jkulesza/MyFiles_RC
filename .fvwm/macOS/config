@@ -29,6 +29,9 @@ ModulePath $[infostore.mac.root]/bin:+
 Test (d /usr/share/icons/DMZ-Black) SetEnv XCURSOR_THEME DMZ-Black
 CursorStyle ROOT left_ptr
 
+# Lets Firefox use two-finger swipes (back, forward) and pinch to zoom.
+Test (!EnvIsSet MOZ_USE_XINPUT2) SetEnv MOZ_USE_XINPUT2 1
+
 DefaultFont "xft:$[infostore.mac.font]:pixelsize=$[infostore.mac.fs_menu]:antialias=True"
 
 DestroyFunc StartFunction

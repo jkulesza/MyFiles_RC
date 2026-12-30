@@ -8,6 +8,7 @@ usage: macos-assets SCREEN_WIDTH SCREEN_HEIGHT
 """
 import math
 import os
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
@@ -168,6 +169,20 @@ def wallpaper(t, w, h, out):
         os.path.join(out, "blur.png"), compress_level=1)
 
 
+def program_text(t):
+    """Text size in GTK, Qt and Xft programs opened from now on."""
+    dpi = t.cp.get("general", "program_dpi", fallback="auto").strip()
+    if dpi == "no":
+        return
+    if not dpi.isdigit():
+        dpi = round(96 * t.scale)
+    try:
+        subprocess.run(["xrdb", "-nocpp", "-merge", "-"], text=True,
+                       input=f"Xft.dpi: {dpi}\n", timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"macos-assets: xrdb: {e}", file=sys.stderr)
+
+
 def main():
     w, h = (int(a) for a in sys.argv[1:3])
     t = Theme()
@@ -219,6 +234,7 @@ def main():
             print(f'SetEnv {var} "{":".join([mine] + old)}"')
         # GTK_THEME would override user choices, so use settings.ini instead.
         ini = os.path.join(root, "xdg", "gtk-3.0", "settings.ini")
+        os.makedirs(os.path.dirname(ini), exist_ok=True)
         with open(f"{ini}.{os.getpid()}.tmp", "w") as f:
             f.write("# Generated from macOS/settings.ini by macos-assets.\n"
                     "[Settings]\n"
@@ -230,6 +246,7 @@ def main():
                     "gtk-primary-button-warps-slider=true\n"
                     "gtk-enable-animations=true\n")
         os.replace(f"{ini}.{os.getpid()}.tmp", ini)
+    program_text(t)
 
 
 main()

@@ -26,11 +26,14 @@ import system
 from apps import Apps
 from common import Theme, app as app_cmd, save_state
 from fvwm import Fvwm
+from gestures import Gestures
 from ui import Kit, Popup, button, confirm, label, rounded
 from bar import Bar
 from dock import Dock
 from overlay import Hud, Launchpad, Mission, Spotlight, Switcher
 from selector import Selector
+from sleeplock import SleepLock
+from titlebar import FullTitle
 from shortcuts import translate
 from xkeys import XKeys
 
@@ -49,6 +52,7 @@ class Shell:
         s.set_property("gtk-theme-name", "Adwaita")
         s.set_property("gtk-application-prefer-dark-theme", self.theme.dark)
         s.set_property("gtk-icon-theme-name", "Papirus")
+        s.set_property("gtk-xft-dpi", 96 * 1024)    # sizes here are in pixels
         disp = Gdk.Display.get_default()
         self.disp = disp
         mon = disp.get_primary_monitor() or disp.get_monitor(0)
@@ -67,6 +71,7 @@ class Shell:
         self.front = self.apps.focused(self.win)
         self.bar = Bar(self)
         self.bar.set_app(self.front)
+        self.title = FullTitle(self, self.kit.mon.y + self.bar.h)
         self.dock = Dock(self)
 
         self.pending = 0
@@ -82,6 +87,13 @@ class Shell:
         GLib.timeout_add(150, self._peek_bar)
         GLib.io_add_watch(self.fv.fd, GLib.PRIORITY_DEFAULT,
                           GLib.IO_IN | GLib.IO_HUP, self._from_fvwm)
+        if self.cp.getboolean("general", "gestures", fallback=True):
+            self.gestures = Gestures(self.do_gesture)
+        if self.cp.getboolean("general", "lock_on_sleep", fallback=True):
+            try:
+                self.sleeplock = SleepLock(lambda: self.command("lock"))
+            except GLib.Error as e:
+                print("MacShell: no lock on sleep:", e.message)
         self.fv.ready()
 
     # ---- events
@@ -141,21 +153,47 @@ class Shell:
         self.bar.set_visible(not full or self.peek)
         if not full:
             self.peek = False
+        self.title.show_for(w if full and self.peek else None)
 
     def _peek_bar(self):
-        """In full screen, touching the top edge reveals the menu bar."""
+        """In full screen, the top edge reveals the menu and title bars."""
         if not self.dock.get_visible():
             _d, _x, y = self.pointer()
             y -= self.kit.mon.y
             want = y <= 0 or (self.peek and (
-                y < self.bar.h * 1.5
+                y < self.bar.h * 1.5 + self.title.h
+                or self.title.pressed
                 or self.bar.menubar.get_selected_item() is not None))
             if want != self.peek:
                 self.peek = want
                 self.bar.set_visible(want)
                 if want:
                     self.bar.get_window().raise_()
+                self.title.show_for(self.active() if want else None)
         return True
+
+    # ---- trackpad
+    def do_gesture(self, name):
+        here = Popup.current
+        if name in ("left", "right"):       # the Spaces follow the fingers
+            if here:
+                here.close()    # fvwm cannot act while it has the pointer
+            self.fv.send(f"MacSpace {1 if name == 'left' else -1}")
+        elif name == "up":
+            if not isinstance(here, Mission):
+                self.command("mission")
+        elif name == "down":
+            if isinstance(here, Mission):
+                here.close()
+            else:
+                self.command("expose")
+        elif name == "pinch":
+            if not isinstance(here, Launchpad):
+                self.command("launchpad")
+        elif isinstance(here, Launchpad):
+            here.close()
+        else:
+            self.command("desktop")
 
     # ---- helpers
     def active(self):

@@ -1,1 +1,4 @@
 cache
+# Written at run time
+state.ini*
+xdg/gtk-3.0/settings.ini*
