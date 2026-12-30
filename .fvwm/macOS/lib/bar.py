@@ -419,6 +419,7 @@ class Bar(Gtk.Window):
             ("Restart\u2026", lambda: c("restart")),
             ("Shut Down\u2026", lambda: c("shutdown")), None,
             ("Lock Screen", lambda: c("lock"), CTRL + CMD + "Q"),
+            ("Restart FVWM", lambda: sh.fv.send("Restart")),
             (f"Log Out {GLib.get_user_name()}\u2026", lambda: c("logout"),
              SHIFT + CMD + "Q")]
 

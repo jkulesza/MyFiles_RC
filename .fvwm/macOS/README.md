@@ -66,12 +66,18 @@ Trackpad, with three or four fingers (`gestures = no` to stop):
 | Swipe left / right | Next / previous Space |
 | Swipe up / down | Mission Control / windows of this program |
 | Pinch / spread | Launchpad / show desktop |
+| Swipe left / right in Launchpad (two fingers or more) | Turn the page |
 
 Two-finger gestures are left to programs: Firefox has back, forward and zoom.
 How far to swipe or pinch is set at the top of `lib/gestures.py`.
 
-Dock: drag an icon sideways to move it. Dragging an open program that is not
-kept in the Dock keeps it there; letting go well above the Dock cancels.
+Windows: drag one to the left or right edge of the screen to fill that half;
+drag it away again to get its old size back. Escape cancels a drag.
+
+Dock: drag an icon sideways to move it, or up and off the Dock to remove it.
+Dragging an open program that is not kept in the Dock keeps it there. Right-click
+the Trash to bring back Launchpad, System Settings or Downloads. Clicking
+Downloads lists the newest files.
 
 Mouse: the green button goes full screen; hold or right-click it for tiling,
 Option-click it (or double-click the title bar) to zoom. Drag with

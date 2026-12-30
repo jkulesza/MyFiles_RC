@@ -2,7 +2,7 @@
 import ctypes as C
 from ctypes.util import find_library
 
-from gi.repository import GLib
+from gi.repository import Gdk, GLib
 
 from xkeys import X, XID
 
@@ -161,6 +161,18 @@ class Gestures:
         if self.tries == 20:
             print("MacShell: another program has the trackpad gestures")
         return self.tries < 20
+
+    def from_gtk(self, e):
+        """The same gestures, when a panel of ours has taken the pointer."""
+        swipe = e.type == Gdk.EventType.TOUCHPAD_SWIPE
+        g = e.touchpad_swipe if swipe else e.touchpad_pinch
+        phase = Gdk.TouchpadGesturePhase
+        kind = {phase.BEGIN: PINCH_BEGIN, phase.UPDATE: PINCH_UPDATE}.get(
+            g.phase, PINCH_END) + (SWIPE_BEGIN - PINCH_BEGIN if swipe else 0)
+        if swipe:
+            self.see.feed(kind, g.n_fingers, g.dx, g.dy)
+        else:
+            self.see.feed(kind, g.n_fingers, scale=g.scale)
 
     def _read(self, *_a):
         ev = Event()

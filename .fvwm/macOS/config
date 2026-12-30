@@ -27,7 +27,13 @@ ModulePath $[infostore.mac.root]/bin:+
 
 # macOS-like black pointer (inherited by programs started from here).
 Test (d /usr/share/icons/DMZ-Black) SetEnv XCURSOR_THEME DMZ-Black
+# The plain pointer everywhere, including title bar buttons and while moving.
 CursorStyle ROOT left_ptr
+CursorStyle DEFAULT left_ptr
+CursorStyle TITLE left_ptr
+CursorStyle SYS left_ptr
+CursorStyle MENU left_ptr
+CursorStyle MOVE left_ptr
 
 # Lets Firefox use two-finger swipes (back, forward) and pinch to zoom.
 Test (!EnvIsSet MOZ_USE_XINPUT2) SetEnv MOZ_USE_XINPUT2 1
@@ -140,8 +146,20 @@ ButtonStyle 5 - Clear MwmDecorMax
 DestroyFunc MacRaiseMove
 AddToFunc   MacRaiseMove
 + I Raise
-+ M Move
++ M MacMove
 + D MacZoom
+
+# A zoomed or tiled window gets its old size back when it is dragged away.
+# (Dropping a window at the left or right edge is handled by lib/snap.py.)
+DestroyFunc MacMove
+AddToFunc   MacMove
++ I ThisWindow (Maximized) MacUntile
++ I Move
+
+DestroyFunc MacUntile
+AddToFunc   MacUntile
++ I Maximize off
++ I Move m-$[math./.$[w.width],2]p m-$[math./.$[infostore.mac.title_h],2]p
 
 DestroyFunc MacRaiseResize
 AddToFunc   MacRaiseResize
@@ -304,7 +322,7 @@ Mouse 1 R    C Menu MacMenuDesktop
 
 # With Ctrl+Cmd held, a window can be moved (or, with the right button, resized)
 # from anywhere inside it.
-Mouse 1 W    C4 Function MacWindowDrag Move
+Mouse 1 W    C4 Function MacWindowDrag MacMove
 Mouse 3 W    C4 Function MacWindowDrag "Resize Direction Automatic"
 # Cmd+click becomes the Ctrl+click that programs expect: open a link in a new
 # tab, or add to the selection.

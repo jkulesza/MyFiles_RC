@@ -33,6 +33,7 @@ from dock import Dock
 from overlay import Hud, Launchpad, Mission, Spotlight, Switcher
 from selector import Selector
 from sleeplock import SleepLock
+from snap import Snap
 from titlebar import FullTitle
 from shortcuts import translate
 from xkeys import XKeys
@@ -74,6 +75,9 @@ class Shell:
         self.title = FullTitle(self, self.kit.mon.y + self.bar.h)
         self.dock = Dock(self)
 
+        self.snap = Snap(self)
+        self.screen.connect("window-closed",
+                            lambda _s, w: self.snap.forget(w))
         self.pending = 0
         for sig in ("window-opened", "window-closed"):
             self.screen.connect(sig, self._windows_changed)
@@ -88,7 +92,7 @@ class Shell:
         GLib.io_add_watch(self.fv.fd, GLib.PRIORITY_DEFAULT,
                           GLib.IO_IN | GLib.IO_HUP, self._from_fvwm)
         if self.cp.getboolean("general", "gestures", fallback=True):
-            self.gestures = Gestures(self.do_gesture)
+            self.gestures = Popup.gestures = Gestures(self.do_gesture)
         if self.cp.getboolean("general", "lock_on_sleep", fallback=True):
             try:
                 self.sleeplock = SleepLock(lambda: self.command("lock"))
@@ -111,6 +115,7 @@ class Shell:
         return True
 
     def _watch(self, _screen, win):
+        self.snap.watch(win)
         win.connect("state-changed", self._windows_changed)
         win.connect("name-changed", self._windows_changed)
 
@@ -175,7 +180,9 @@ class Shell:
     # ---- trackpad
     def do_gesture(self, name):
         here = Popup.current
-        if name in ("left", "right"):       # the Spaces follow the fingers
+        if name in ("left", "right") and isinstance(here, Launchpad):
+            here.turn(1 if name == "left" else -1)
+        elif name in ("left", "right"):     # the Spaces follow the fingers
             if here:
                 here.close()    # fvwm cannot act while it has the pointer
             self.fv.send(f"MacSpace {1 if name == 'left' else -1}")
@@ -196,6 +203,13 @@ class Shell:
             self.command("desktop")
 
     # ---- helpers
+    def work_area(self):
+        """Top and bottom of the space between the menu bar and Dock."""
+        m = self.kit.mon
+        dock = 0 if self.dock.autohide else self.kit.px(
+            self.cp.getint("dock", "size", fallback=48) + 20)
+        return m.y + self.theme.bar_h, m.y + m.height - dock
+
     def active(self):
         """The focused window, even while a menu has the keyboard."""
         if self.win and self.win in self.screen.get_windows():

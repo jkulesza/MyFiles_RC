@@ -82,6 +82,14 @@ class Dock(Gtk.Window):
         return [p.strip() for p in self.shell.cp.get(
             "dock", "pinned", fallback="").split(",") if p.strip()]
 
+    def downloads(self):
+        """The Downloads folder, if it is wanted here and exists."""
+        d = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+        if (self.shell.cp.getboolean("dock", "downloads", fallback=True)
+                and d and os.path.isdir(d) and d != GLib.get_home_dir()):
+            return d
+        return None
+
     def rebuild(self):
         if self.drag:
             self.stale = True
@@ -118,6 +126,8 @@ class Dock(Gtk.Window):
             if key not in seen:
                 add("app", key, a.name, a.info, app=a)
         add("sep", "sep", "")
+        if self.downloads():
+            add("downloads", "downloads", "Downloads")
         for a in apps.running.values():
             for w in a.windows:
                 if self.shell.minimized(w) and w.get_xid() not in apps.hidden:
@@ -192,7 +202,7 @@ class Dock(Gtk.Window):
         bottom = self.h - self.edge - self.pad - self.kit.px(2)
         y = bottom - it.size - lift + self.offset()
         if it is self.drag:
-            return max(0, min(y, self.pointer[1] - self.grip[1] * it.size))
+            return max(self.kit.px(40), min(y, self.pointer[1] - self.grip[1] * it.size))
         return y + it.dy
 
     def icon_x(self, it):
@@ -253,20 +263,23 @@ class Dock(Gtk.Window):
                       + self.offset(), px(1.8), 0, 7)
                 c.set_source_rgba(*self.kit.fg, .75)
                 c.fill()
-        if self.hover and self.hover.name and not self.menu_open:
-            self.bubble(c, self.hover, mask)
+        if self.drag:
+            if self.away() and self.removable(self.drag):
+                self.bubble(c, self.drag, mask, "Remove")
+        elif self.hover and self.hover.name and not self.menu_open:
+            self.bubble(c, self.hover, mask, self.hover.name)
         if mask and self.autohide:
             c.rectangle(0, self.h - 2, self.w, 2)
             c.fill()
 
-    def bubble(self, c, it, mask):
+    def bubble(self, c, it, mask, text):
         px = self.kit.px
-        lay = self.kit.layout(c, it.name, 13)
+        lay = self.kit.layout(c, text, 13)
         tw = min(lay.get_pixel_size()[0], px(320))
         w, h = tw + px(22), px(25)
-        x = max(2, min(self.w - w - 2, it.x + it.w / 2 - w / 2))
+        cx = self.icon_x(it) + it.size / 2
+        x = max(2, min(self.w - w - 2, cx - w / 2))
         y = self.icon_y(it) - h - px(12)
-        cx = it.x + it.w / 2
         rounded(c, x, y, w, h, px(6))
         c.move_to(cx - px(6), y + h - 1)
         c.line_to(cx, y + h + px(6))
@@ -276,7 +289,7 @@ class Dock(Gtk.Window):
         c.set_source_rgb(*col)
         c.fill()
         if not mask:
-            self.kit.text(c, it.name, x + w / 2, y + h / 2, 13, align=.5,
+            self.kit.text(c, text, x + w / 2, y + h / 2, 13, align=.5,
                           width=px(320))
 
     def surface(self, it, size):
@@ -287,6 +300,8 @@ class Dock(Gtk.Window):
             return k.tile("launchpad", s)
         if it.kind == "settings":
             return k.tile("settings", s)
+        if it.kind == "downloads":
+            return k.tile("downloads", s)
         if it.kind == "trash":
             return k.tile("trashfull" if self.trash_full else "trash", s)
         if it.kind == "window":
@@ -441,13 +456,13 @@ class Dock(Gtk.Window):
         it, self.pressed = self.pressed, None
         self.queue_draw()
         if it and self.at(e.x) is it:
-            self.click(it)
+            self.click(it, e)
         return True
 
     # ---- dragging icons to rearrange them
     def lift(self, it):
-        if it.kind not in ("app", "launchpad", "settings") or not (
-                it.pin or it.info):
+        if it.kind not in ("app", "launchpad", "settings", "downloads") or (
+                it.kind == "app" and not (it.pin or it.info)):
             return
         x, y = self.origin
         self.grip = tuple(max(0, min(1, v / it.size)) for v in (
@@ -456,8 +471,12 @@ class Dock(Gtk.Window):
         self.drag = it
 
     def away(self):
-        """Dragged well above the Dock: letting go changes nothing."""
-        return self.pointer[1] < self.h - self.edge - 3 * self.pill_h
+        """Dragged clear of the Dock?"""
+        return self.pointer[1] < self.h - self.edge - 2 * self.pill_h
+
+    @staticmethod
+    def removable(it):
+        return bool(it.pin) or it.kind == "downloads"
 
     def arrange(self):
         """Put the dragged icon in the slot under the pointer."""
@@ -469,7 +488,7 @@ class Dock(Gtk.Window):
         rest = sum(self.kit.px(13) if i.kind == "sep" else slot
                    for i in self.items)
         to = max(0, int((self.pointer[0] - (self.w - rest) / 2) // slot))
-        if self.away():
+        if self.away() or it.kind == "downloads":
             to = home
         elif to > pins:     # open programs that are not kept stay at the end
             to = pins if it.pin else home
@@ -499,7 +518,9 @@ class Dock(Gtk.Window):
         self.drag = None
         it.dx = it.dy = 0
         it.dx, it.dy = x - self.icon_x(it), y - self.icon_y(it)
-        if self.items != self.home:
+        if keep and self.away() and self.removable(it):
+            self.remove(it)
+        elif self.items != self.home:
             self.keep_order(it)
         elif self.stale:
             self.rebuild()
@@ -511,6 +532,25 @@ class Dock(Gtk.Window):
         self.hover = self.at(px) if inside else None
         self.wake()
         return False
+
+    def remove(self, it):
+        """Take an icon off; an open program stays until it is closed."""
+        self.layout()
+        was = {i: i.x for i in self.items}
+        if it.kind == "downloads":
+            self.show_downloads(False)
+        else:
+            self.pin(it.pin, False)
+        self.layout()
+        for i in self.items:
+            if i in was and i is not it:
+                i.dx += was[i] - i.x
+
+    def show_downloads(self, on):
+        value = "yes" if on else "no"
+        self.shell.cp.set("dock", "downloads", value)
+        save_state("dock", "downloads", value)
+        self.rebuild()
 
     def keep_order(self, it):
         """Save the new order.  Pinned programs not installed are left in."""
@@ -527,9 +567,11 @@ class Dock(Gtk.Window):
             pins.append(ident)
         self.save_pins(pins)
 
-    def click(self, it):
+    def click(self, it, e=None):
         sh = self.shell
-        if it.kind == "launchpad":
+        if it.kind == "downloads":
+            self.context(it, e)
+        elif it.kind == "launchpad":
             sh.command("launchpad")
         elif it.kind == "settings":
             system.spawn(app_cmd(sh.cp, "settings"))
@@ -544,6 +586,18 @@ class Dock(Gtk.Window):
             self.wake()
             launch(it.info)
 
+    def recent_downloads(self, folder):
+        found = []
+        try:
+            for f in os.scandir(folder):
+                if not f.name.startswith(".") and not f.name.endswith(
+                        (".part", ".crdownload")):
+                    found.append((f.stat(follow_symlinks=False).st_mtime,
+                                  f.name, f.path))
+        except OSError:
+            pass
+        return sorted(found, reverse=True)[:12]
+
     # ---- right-click menu
     def context(self, it, e):
         sh, entries = self.shell, []
@@ -551,11 +605,24 @@ class Dock(Gtk.Window):
             entries = [("Open", lambda: sh.open_uri("trash:///")), None,
                        ("Empty Trash", (lambda: sh.command("emptytrash"))
                         if self.trash_full else None)]
+        elif it.kind == "downloads":
+            folder = self.downloads()
+            if not folder:
+                self.rebuild()
+                return
+            for _t, n, path in self.recent_downloads(folder):
+                entries.append((n[:47] + "\u2026" if len(n) > 48 else n,
+                                lambda path=path: sh.open_path(path)))
+            entries += [None] if entries else []
+            entries += [("Open in Finder", lambda: sh.open_path(folder)),
+                        ("Remove from Dock",
+                         lambda: self.show_downloads(False))]
         elif it.kind == "window":
             entries = [("Open", lambda: sh.activate(it.win)),
                        ("Close", lambda: it.win.close(sh.now()))]
         elif it.kind in ("launchpad", "settings"):
-            entries = [("Open", lambda: self.click(it))]
+            entries = [("Open", lambda: self.click(it)),
+                       ("Remove from Dock", lambda: self.pin(it.pin, False))]
         else:
             a = it.app
             if a:
@@ -587,6 +654,18 @@ class Dock(Gtk.Window):
                                 "expose " + a.key)),
                             ("Hide", lambda: sh.hide(a)),
                             ("Quit", lambda: sh.quit(a))]
+        if it.kind == "trash":          # ways to bring back what was removed
+            entries.append(None)
+            for p, n in (("launchpad", "Launchpad"),
+                         ("settings", "System Settings")):
+                if p not in self.pinned():
+                    entries.append((f"Add {n} to Dock",
+                                    lambda p=p: self.pin(p, True)))
+            if not self.downloads():
+                entries.append(("Add Downloads to Dock",
+                                lambda: self.show_downloads(True)))
+            if entries[-1] is None:
+                entries.pop()
         entries += [None, ("Turn Hiding Off" if self.autohide
                            else "Turn Hiding On",
                            lambda: sh.command("dock-autohide"))]

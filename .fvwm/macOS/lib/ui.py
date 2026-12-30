@@ -244,6 +244,32 @@ class Kit:
         c.arc(.5 * b, .40 * b, .125 * b, math.pi, 0)
         c.stroke()
 
+    def _tile_downloads(self, c, b):
+        for top, lo, hi in ((.14, "#3f9fe8", "#2f8fdc"),
+                            (.27, "#7fcbfa", "#4aa9ee")):
+            if top < .2:                        # the tab and back of a folder
+                rounded(c, .02 * b, top * b, .42 * b, .3 * b, .06 * b)
+                c.set_source_rgb(*hexrgb(lo))
+                c.fill()
+                rounded(c, .02 * b, (top + .07) * b, .96 * b, .6 * b, .06 * b)
+            else:
+                rounded(c, .02 * b, top * b, .96 * b, .60 * b, .06 * b)
+            g = cairo.LinearGradient(0, top * b, 0, .87 * b)
+            g.add_color_stop_rgb(0, *hexrgb(lo))
+            g.add_color_stop_rgb(1, *hexrgb(hi))
+            c.set_source(g)
+            c.fill()
+        c.set_source_rgba(.07, .36, .62, .75)
+        c.set_line_width(.07 * b)
+        c.set_line_cap(cairo.LINE_CAP_ROUND)
+        c.set_line_join(cairo.LINE_JOIN_ROUND)
+        c.move_to(.5 * b, .40 * b)
+        c.line_to(.5 * b, .72 * b)
+        c.move_to(.36 * b, .59 * b)
+        c.line_to(.5 * b, .73 * b)
+        c.line_to(.64 * b, .59 * b)
+        c.stroke()
+
     def _tile_trash(self, c, b):
         g = cairo.LinearGradient(.15 * b, 0, .85 * b, 0)
         for o, v in ((0, .80), (.35, .97), (.7, .90), (1, .74)):
@@ -433,6 +459,7 @@ class Popup(Gtk.Window):
     has the focus.  Clicking outside or pressing Escape closes it.
     """
     current = None
+    gestures = None     # told about trackpad gestures while this has the mouse
 
     def __init__(self, kit, w, h, x, y, radius=0, grab=True, tint=None):
         super().__init__(type=Gtk.WindowType.POPUP)
@@ -452,7 +479,10 @@ class Popup(Gtk.Window):
                         | Gdk.EventMask.BUTTON_RELEASE_MASK
                         | Gdk.EventMask.POINTER_MOTION_MASK
                         | Gdk.EventMask.SCROLL_MASK
+                        | Gdk.EventMask.SMOOTH_SCROLL_MASK
+                        | Gdk.EventMask.TOUCHPAD_GESTURE_MASK
                         | Gdk.EventMask.KEY_PRESS_MASK)
+        self.connect("event", self._gesture)
         self.connect("draw", self._draw)
         self.connect("key-press-event", self._key)
         self.connect("button-press-event", self._press)
@@ -497,6 +527,13 @@ class Popup(Gtk.Window):
         if self.on_close:
             self.on_close()
         self.destroy()
+
+    def _gesture(self, _w, e):
+        if self.gestures and e.type in (Gdk.EventType.TOUCHPAD_SWIPE,
+                                        Gdk.EventType.TOUCHPAD_PINCH):
+            self.gestures.from_gtk(e)
+            return True
+        return False
 
     def _draw(self, _w, c):
         self.kit.paint_wall(c, self.x, self.y)

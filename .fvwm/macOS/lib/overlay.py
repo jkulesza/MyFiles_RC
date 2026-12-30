@@ -342,8 +342,13 @@ class Launchpad(TextPopup):
         super().__init__(k, m.width, m.height, m.x, m.y,
                          tint=(.05, .05, .09, .38))
         self.connect("scroll-event", self._scroll)
+        self.shift = 0          # pages still to slide, or dragged by a swipe
+        self.swipe = 0          # how far the current swipe has gone
+        self.turned = False     # one page for each swipe
+        self.quiet = self.anim = 0
 
     def changed(self):
+        self.shift = 0
         q = self.text.strip().lower()
         if q:
             hits = [(match(q, n, i), n, k, i) for n, k, i in self.all]
@@ -382,13 +387,29 @@ class Launchpad(TextPopup):
         c.restore()
         k.text(c, self.text or "Search", x + px(28), y + h / 2, 13, white,
                alpha=1 if self.text else .6, width=w - px(40))
+        for page in range(self.pages):
+            at = page - self.page + self.shift
+            if -1 < at < 1:
+                c.save()
+                c.translate(round(at * self.w), 0)
+                self.paint_page(c, page)
+                c.restore()
+        if self.pages > 1:
+            for i in range(self.pages):
+                c.arc(self.w / 2 + (i - (self.pages - 1) / 2) * px(17),
+                      self.h - px(40), px(3.5), 0, 7)
+                c.set_source_rgba(1, 1, 1, .95 if i == self.page else .4)
+                c.fill()
+
+    def paint_page(self, c, page):
+        k, px, white = self.kit, self.kit.px, (1, 1, 1)
         mx, top, cw, ch, s = self.grid()
         n = self.COLS * self.ROWS
         for i, (name, key, info) in enumerate(
-                self.shown[self.page * n:(self.page + 1) * n]):
+                self.shown[page * n:(page + 1) * n]):
             cx = mx + (i % self.COLS + .5) * cw
             cy = top + (i // self.COLS) * ch
-            if self.sel == i:
+            if self.sel == i and page == self.page:
                 rounded(c, cx - cw * .42, cy, cw * .84, ch * .96, px(12))
                 c.set_source_rgba(1, 1, 1, .16)
                 c.fill()
@@ -397,25 +418,59 @@ class Launchpad(TextPopup):
             c.paint()
             k.text(c, name, cx, cy + ch * .06 + s + px(15), 13, white,
                    align=.5, width=cw * .9)
-        if self.pages > 1:
-            for i in range(self.pages):
-                c.arc(self.w / 2 + (i - (self.pages - 1) / 2) * px(17),
-                      self.h - px(40), px(3.5), 0, 7)
-                c.set_source_rgba(1, 1, 1, .95 if i == self.page else .4)
-                c.fill()
 
     def turn(self, n):
-        self.page = max(0, min(self.pages - 1, self.page + n))
-        self.queue_draw()
+        """Slide to another page."""
+        page = max(0, min(self.pages - 1, self.page + n))
+        self.shift += page - self.page
+        self.page = page
+        self.slide()
+
+    def slide(self):
+        if not self.anim:
+            self.last = time.monotonic()
+            self.anim = GLib.timeout_add(14, self._frame)
+
+    def _frame(self):
+        now = time.monotonic()
+        self.shift *= math.exp(-(now - self.last) / .07)
+        self.last = now
+        if abs(self.shift) < .001 or not self.alive:
+            self.shift = self.anim = 0
+        if self.alive:
+            self.queue_draw()
+        return bool(self.anim)
 
     def _scroll(self, _w, e):
-        now = time.monotonic()
-        if now - getattr(self, "turned", 0) > .25:
-            self.turned = now
-            up = e.direction in (Gdk.ScrollDirection.UP,
-                                 Gdk.ScrollDirection.LEFT)
-            self.turn(-1 if up else 1)
+        """A two-finger swipe drags the page along, then turns it."""
+        way = Gdk.ScrollDirection
+        if e.direction == way.SMOOTH:
+            step = e.delta_x if abs(e.delta_x) > abs(e.delta_y) else e.delta_y
+        else:
+            step = -1 if e.direction in (way.UP, way.LEFT) else 1
+        if self.quiet:
+            GLib.source_remove(self.quiet)
+        self.quiet = GLib.timeout_add(150, self._swiped)
+        if self.turned or not step:
+            return True
+        self.swipe += step
+        if abs(self.swipe) >= 1:        # one notch of a mouse wheel
+            self.turned = True
+            self.turn(1 if self.swipe > 0 else -1)
+        elif not self.anim:
+            end = self.page + (1 if self.swipe > 0 else -1)
+            give = .15 if 0 <= end < self.pages else .04
+            self.shift = -self.swipe * give
+            self.queue_draw()
         return True
+
+    def _swiped(self):
+        """The fingers have stopped."""
+        self.quiet = self.swipe = 0
+        self.turned = False
+        if self.alive and self.shift:
+            self.slide()
+        return False
 
     def open_index(self, i):
         i += self.page * self.COLS * self.ROWS
