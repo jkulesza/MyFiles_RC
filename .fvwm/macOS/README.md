@@ -11,9 +11,8 @@ Modelled on macOS Big Sur to Sequoia, before "Liquid Glass".
 so this setup loads at the next login (or fvwm restart). Delete that file to go
 back to the fvwm default. Needs Python 3 with GTK 3, Wnck, cairo and Pillow.
 
-Window shadows are drawn by the picom compositor. A copy is bundled in `vendor/`
-and is used only when picom is not installed; set `shadows = no` in
-`settings.ini` to do without. `fonts-inter`, the closest free match to Apple's
+Window shadows are drawn by the picom compositor, if it is
+installed; set `shadows = no` in `settings.ini` to do without. `fonts-inter`, the closest free match to Apple's
 San Francisco font, is picked up automatically if installed.
 
     sudo apt install picom fonts-inter      # optional

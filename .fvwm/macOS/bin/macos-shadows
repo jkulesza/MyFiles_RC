@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """Run picom for window shadows, with sizes that follow the interface scale.
 
-Uses the installed picom, or else the copy in vendor/.  Called each time fvwm
-starts or restarts: a copy already running with the right settings is kept.
+Does nothing if picom is not installed.  Called each time fvwm starts or
+restarts: a copy already running with the right settings is kept.
 """
 import os
 import shutil
@@ -19,12 +19,9 @@ t = Theme()
 display = os.environ.get("DISPLAY", ":0").replace("/", "_")
 pidfile = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp",
                        f"macos-picom-{os.getuid()}{display}")
-env = dict(os.environ)
 exe = shutil.which("picom")
 if not exe:
-    exe = os.path.join(ROOT, "vendor", "picom", "picom")
-    env["LD_LIBRARY_PATH"] = ":".join(filter(None, (
-        os.path.dirname(exe), env.get("LD_LIBRARY_PATH"))))
+    sys.exit("macos-shadows: picom is not installed, so no window shadows")
 
 # A wide, soft shadow that falls below the window, as on a Mac.
 blur = t.px(26)
@@ -61,4 +58,4 @@ elif old:
 if wanted:
     with open(pidfile, "w") as f:
         f.write(str(os.getpid()))
-    os.execve(exe, args, env)
+    os.execv(exe, args)
