@@ -5,6 +5,7 @@ Started from the fvwm config with "Module MacShell".  Key and menu bindings
 talk to it with "SendToModule MacShell <command>"; see Shell.command().
 """
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -311,6 +312,12 @@ class Shell:
             print("MacShell:", e.message)
 
     def open_path(self, path):
+        # Folders go to the file manager in settings.ini: other programs, such
+        # as disk usage tools, also offer to open them.
+        files = os.path.isdir(path) and app_cmd(self.cp, "files")
+        if files and files != "true":
+            system.spawn(f"{files} {shlex.quote(path)}")
+            return
         self.open_uri(Gio.File.new_for_path(path).get_uri())
 
     def reveal(self, path):
