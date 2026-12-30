@@ -36,6 +36,7 @@ from selector import Selector
 from sleeplock import SleepLock
 from snap import Snap
 from titlebar import FullTitle
+from wallpaper import Wallpaper
 from shortcuts import translate
 from xkeys import XKeys
 
@@ -76,6 +77,7 @@ class Shell:
         self.title = FullTitle(self, self.kit.mon.y + self.bar.h)
         self.dock = Dock(self)
 
+        self.wallpaper = Wallpaper(self)
         self.snap = Snap(self)
         self.screen.connect("window-closed",
                             lambda _s, w: self.snap.forget(w))
@@ -590,8 +592,7 @@ class Shell:
         f.add_pixbuf_formats()
         dlg.add_filter(f)
         if dlg.run() == Gtk.ResponseType.ACCEPT:
-            save_state("general", "wallpaper", dlg.get_filename())
-            self.fv.send("Restart")
+            self.wallpaper.set(wallpaper=dlg.get_filename())
         dlg.destroy()
 
     def do_appearance(self, arg):

@@ -43,9 +43,12 @@ class Kit:
         self.px = theme.px
         self.fg = hexrgb(theme.c["text"])
         self.icons = Gtk.IconTheme.get_default()
-        self.wall, self.blur = self._wall("wallpaper"), self._wall("blur")
+        self.load_walls()
         self._cache = {}
         self.install_css()
+
+    def load_walls(self):
+        self.wall, self.blur = self._wall("wallpaper"), self._wall("blur")
 
     def _wall(self, name):
         folder = os.environ.get("MAC_ASSETS", "")

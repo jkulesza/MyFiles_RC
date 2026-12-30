@@ -8,6 +8,8 @@ usage: macos-assets SCREEN_WIDTH SCREEN_HEIGHT
 """
 import math
 import os
+import re
+import shutil
 import subprocess
 import sys
 
@@ -148,14 +150,54 @@ def draw_wallpaper(w, h, dark):
     return s
 
 
+def wall_style(t):
+    """How to place the picture, and the colour around it."""
+    get = lambda k, d: t.cp.get("general", k, fallback=d).strip()
+    color = get("wallpaper_color", "#000000")
+    if not re.fullmatch("#[0-9a-fA-F]{6}", color):
+        color = "#000000"
+    return get("wallpaper_style", "zoomed"), color
+
+
+def place(im, w, h, style, color):
+    from PIL import Image, ImageOps
+    if style == "stretched":
+        return im.resize((w, h), Image.LANCZOS)
+    if style == "scaled":
+        return ImageOps.pad(im, (w, h), Image.LANCZOS, color)
+    if style in ("centered", "tiled"):
+        page = Image.new("RGB", (w, h), color)
+        if style == "centered":
+            page.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
+        else:
+            for y in range(0, h, im.height):
+                for x in range(0, w, im.width):
+                    page.paste(im, (x, y))
+        return page
+    return ImageOps.fit(im, (w, h), Image.LANCZOS)
+
+
+def prune(keep):
+    """Drop all but the most recent images, so trying wallpapers costs little."""
+    used = []
+    for d in os.scandir(CACHE):
+        done = os.path.join(d.path, "done")
+        if d.is_dir(follow_symlinks=False) and os.path.exists(done):
+            used.append((os.path.getmtime(done), d.path))
+    for _t, path in sorted(used)[:-8]:
+        if path != keep:
+            shutil.rmtree(path, ignore_errors=True)
+
+
 def wallpaper(t, w, h, out):
     from PIL import Image, ImageDraw, ImageFilter, ImageOps
     src = os.path.expanduser(t.cp.get("general", "wallpaper", fallback="auto"))
-    im = None
-    if src != "auto":
+    style, color = wall_style(t)
+    im = Image.new("RGB", (w, h), color) if style == "none" else None
+    if im is None and src != "auto":
         try:
             im = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
-            im = ImageOps.fit(im, (w, h), Image.LANCZOS)
+            im = place(im, w, h, style, color)
         except OSError as e:
             print(f"macos-assets: {src}: {e}", file=sys.stderr)
     if im is None:
@@ -193,7 +235,8 @@ def main():
     except OSError:
         stamp = "missing"
     import hashlib
-    tag = hashlib.sha1((VERSION + wall + stamp).encode()).hexdigest()[:8]
+    place_tag = " ".join(wall_style(t))
+    tag = hashlib.sha1((VERSION + wall + stamp + place_tag).encode()).hexdigest()[:8]
     out = os.path.join(CACHE, f"{t.appearance}-{t.scale:g}-{w}x{h}-{tag}")
     if not os.path.exists(os.path.join(out, "done")):
         os.makedirs(out, exist_ok=True)
@@ -203,7 +246,8 @@ def main():
             for state in ("up", "down", "off"):
                 light(t, os.path.join(out, f"{kind}-{state}.png"), kind, state)
         wallpaper(t, w, h, out)
-        open(os.path.join(out, "done"), "w").close()
+    open(os.path.join(out, "done"), "w").close()
+    prune(out)
 
     c = t.c
     px = t.px

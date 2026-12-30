@@ -24,6 +24,10 @@ Choices made in the interface (dark mode, wallpaper, Dock contents) are kept in
 `state.ini`, which overrides `settings.ini`; delete it to start afresh.
 Your own fvwm commands can go in `local.config`.
 
+To change the wallpaper, use **Desktop** in System Settings (Xfce's chooser) or
+right-click the desktop and choose **Change Wallpaper**. Of Xfce's choices, the
+picture, style and first color apply; timed changes and gradients do not.
+
 Text inside programs follows `scale`, for programs opened after a reload; set
 `program_dpi` to change it alone. The screen locks before the computer sleeps
 (`lock_on_sleep`).
