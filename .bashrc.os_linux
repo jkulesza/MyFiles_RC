@@ -7,7 +7,7 @@ alias ll='ls --color -l'
 # Silence bell.
 if [[ -n $BASH_VERSION && $- == *i* ]]; then
   bind 'set bell-style none'
-  # Clear the screen with Cmd+K, which mac-keys.sh sends as Ctrl+Alt+K.  In tmux
+  # Clear the screen with Cmd+K, which FVWM sends as Ctrl+Alt+K.  In tmux
   # it arrives as Ctrl+L, which vi insert mode does not bind by default.
   bind -m vi-insert '"\C-l": clear-screen'
   bind -m vi-insert '"\e\C-k": clear-screen'

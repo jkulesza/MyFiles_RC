@@ -13,7 +13,9 @@ TERMINAL = {
     "ctrl+f": "ctrl+shift+f", "ctrl+w": "ctrl+shift+w",
     "ctrl+a": "ctrl+shift+a",
     "ctrl+plus": "ctrl+plus", "ctrl+minus": "ctrl+minus", "ctrl+0": "ctrl+0",
-    "ctrl+k": "ctrl+l",                         # clear the screen
+    # Clear the screen: bound in .zshrc.os_linux, .bashrc.os_linux and
+    # .tmux.conf, because Ctrl+L moves between panes in tmux.
+    "ctrl+k": "ctrl+alt+k",
     "Home": "Home", "End": "End",
     "ctrl+Home": "shift+Home", "ctrl+End": "shift+End",     # scroll
     "ctrl+Left": "Escape b", "ctrl+Right": "Escape f",      # by word
