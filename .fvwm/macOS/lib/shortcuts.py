@@ -35,7 +35,13 @@ PROGRAMS = {
         "ctrl+comma": "!thunar-settings", "ctrl+d": "",
     },
     "firefox": {"ctrl+comma": "!firefox about:preferences"},
-    "xfce4-terminal": {"ctrl+comma": "!xfce4-terminal --preferences"},
+    "xfce4-terminal": {
+        "ctrl+comma": "!xfce4-terminal --preferences",
+        "ctrl+shift+w": "ctrl+shift+q",         # close the window
+        # Find next and previous have no keys of their own, so these need the
+        # lines from the README in ~/.config/xfce4/terminal/accels.scm.
+        "ctrl+g": "ctrl+shift+g", "ctrl+shift+g": "ctrl+alt+shift+g",
+    },
     "geany": {"ctrl+comma": "ctrl+alt+p", "ctrl+shift+z": "ctrl+y"},
     "libreoffice": {"ctrl+comma": "alt+F12", "ctrl+shift+z": "ctrl+y"},
 }

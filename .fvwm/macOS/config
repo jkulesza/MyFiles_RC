@@ -406,6 +406,7 @@ Key P            A 4S  Mac key ctrl+shift+p
 Key F            A 4   Mac key ctrl+f
 Key G            A 4   Mac key ctrl+g
 Key G            A 4S  Mac key ctrl+shift+g
+Key W            A 4S  Mac key ctrl+shift+w
 Key N            A 4   Mac key ctrl+n
 Key N            A 4S  Mac key ctrl+shift+n
 Key T            A 4   Mac key ctrl+t
@@ -442,6 +443,8 @@ Key 8            A 4   Mac key alt+8
 Key 9            A 4   Mac key alt+9
 Key bracketleft  A 4S  Mac key ctrl+Page_Up
 Key bracketright A 4S  Mac key ctrl+Page_Down
+Key (Xfce4-terminal) Tab A C  Mac key ctrl+Page_Down
+Key (Xfce4-terminal) Tab A CS Mac key ctrl+Page_Up
 Key Left         A 4M  Mac key ctrl+Page_Up
 Key Right        A 4M  Mac key ctrl+Page_Down
 # Back and forward

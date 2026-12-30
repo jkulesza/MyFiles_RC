@@ -96,6 +96,13 @@ gallons.
 In terminals, Cmd shortcuts with no terminal meaning are ignored rather than
 passed to the shell. `lib/shortcuts.py` holds these and other per-program keys.
 
+Xfce Terminal also has Ctrl+Tab, Cmd+Shift+W (close window) and Cmd+G,
+Cmd+Shift+G (find next, previous). The last two need these lines in
+`~/.config/xfce4/terminal/accels.scm`, then a restart of the terminal:
+
+    (gtk_accel_path "<Actions>/terminal-window/search-next" "<Primary><Shift>g")
+    (gtk_accel_path "<Actions>/terminal-window/search-prev" "<Primary><Shift><Alt>g")
+
 These take over some keys programs may use: F3, F4, F11, Ctrl+arrows, Ctrl+1 to 4
 and Option+Left/Right. Remove lines from section 9 of `config` to free them.
 
