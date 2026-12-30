@@ -1,0 +1,447 @@
+# macOS (pre-"Liquid Glass") look and feel for FVWM3
+# ==================================================
+# Enable by putting this single line in ~/.fvwm/config:
+#
+#     Read macOS/config
+#
+# Everyday preferences (size, dark mode, dock contents...) are in settings.ini.
+# This file holds the window-manager behaviour.  bin/MacShell is an fvwm module
+# that draws the menu bar, Dock, app switcher, Spotlight and Mission Control.
+#
+# Modifier names: Super/Windows key = Cmd (modifier "4"), Alt = Option ("M").
+
+#############################################################################
+# 1. Setup
+#############################################################################
+
+# Point this somewhere else if the directory is moved.
+Test (!EnvIsSet FVWM_MACOS) SetEnv FVWM_MACOS $[FVWM_USERDIR]/macOS
+InfoStoreAdd mac.root $[FVWM_MACOS]
+
+# Draws any missing images, then defines every $[infostore.mac.*] used below.
+PipeRead '"$FVWM_MACOS/bin/macos-assets" $[monitor.$[monitor.primary].width] $[monitor.$[monitor.primary].height]'
+
+ImagePath  $[infostore.mac.assets]:+
+SetEnv MAC_ASSETS $[infostore.mac.assets]
+ModulePath $[infostore.mac.root]/bin:+
+
+# macOS-like black pointer (inherited by programs started from here).
+Test (d /usr/share/icons/DMZ-Black) SetEnv XCURSOR_THEME DMZ-Black
+CursorStyle ROOT left_ptr
+
+DefaultFont "xft:$[infostore.mac.font]:pixelsize=$[infostore.mac.fs_menu]:antialias=True"
+
+DestroyFunc StartFunction
+AddToFunc   StartFunction
++ I Exec exec fvwm3-root --retain-pixmap "$[infostore.mac.assets]/wallpaper.png"
+# Drop shadows, fades and smooth corners (shadows = no in settings.ini to stop).
++ I Exec exec "$[infostore.mac.root]/bin/macos-shadows"
+# Rounded corners, plus a few invisible pixels around windows for resizing.
++ I Module MacCorners
++ I Module MacShell
+
+#############################################################################
+# 2. Spaces (desktops) and screen edges
+#############################################################################
+
+DesktopSize 1x1
+DesktopName 0 Desktop 1
+DesktopName 1 Desktop 2
+DesktopName 2 Desktop 3
+DesktopName 3 Desktop 4
+EwmhNumberOfDesktops 4 4
+EdgeScroll 0 0
+EdgeThickness 0
+
+# Keep zoomed windows clear of the menu bar and Dock.
+EwmhBaseStruts 0 0 0 0
+EwmhBaseStruts screen $[monitor.primary] 0 0 $[infostore.mac.bar_h] $[infostore.mac.dock_h]
+
+#############################################################################
+# 3. Window behaviour
+#############################################################################
+
+IgnoreModifiers L25
+ClickTime 300
+MoveThreshold 4
+OpaqueMoveSize unlimited
+GeometryWindow Hide
+
+# Click to focus.  As on a Mac, the first click on a background window only
+# activates it.  Change to ClickToFocusPassesClick to have it act at once.
+Style * ClickToFocus, ClickToFocusRaises, ClickToFocusPassesClickOff
+Style * GrabFocus, FPGrabFocusTransient, FPReleaseFocus, Lenience
+Style * CascadePlacement, !UsePPosition, UseTransientPPosition
+Style * ResizeOpaque, SnapAttraction $[infostore.mac.snap] SameType Screen
+Style * DecorateTransient, RaiseTransient, StackTransientParent
+Style * !Icon, WindowShadeSteps 0
+Style * EWMHUseStackingOrderHints, EWMHPlacementUseWorkingArea, EWMHMaximizeUseWorkingArea
+
+# The desktop shell's own windows.
+Style MacShell !Title, !Borders, !Handles, Sticky, WindowListSkip, CirculateSkip
+Style MacShell NeverFocus, UsePPosition, !Iconifiable, FixedPosition, !SnapAttraction
+Style MacShell StaysOnTop
+Style MacShellDialog PositionPlacement Center, WindowListSkip
+
+#############################################################################
+# 4. Colours
+#############################################################################
+#  1 inactive window    2 active window
+#  3 inactive border    4 active border
+#  5 menu   6 menu highlight   7 menu greyed   8 menu title
+
+Colorset 0 fg $[infostore.mac.menu_fg], bg $[infostore.mac.window], hi, sh, Plain, NoShape
+Colorset 1 fg $[infostore.mac.title_fg_off], bg $[infostore.mac.title_off], hi $[infostore.mac.title_off], sh $[infostore.mac.title_off], Plain, NoShape
+Colorset 2 fg $[infostore.mac.title_fg], bg $[infostore.mac.title], hi $[infostore.mac.title], sh $[infostore.mac.title], Plain, NoShape
+Colorset 3 fg $[infostore.mac.border_off], bg $[infostore.mac.border_off], hi $[infostore.mac.border_off], sh $[infostore.mac.border_off], Plain, NoShape
+Colorset 4 fg $[infostore.mac.border], bg $[infostore.mac.border], hi $[infostore.mac.border], sh $[infostore.mac.border], Plain, NoShape
+Colorset 5 fg $[infostore.mac.menu_fg], bg $[infostore.mac.menu], hi $[infostore.mac.menu_line], sh $[infostore.mac.menu_line], Plain, NoShape
+Colorset 6 fg #ffffff, bg $[infostore.mac.accent], hi $[infostore.mac.accent], sh $[infostore.mac.accent], Plain, NoShape
+Colorset 7 fg $[infostore.mac.menu_grey], bg $[infostore.mac.menu], hi, sh, Plain, NoShape
+Colorset 8 fg $[infostore.mac.menu_grey], bg $[infostore.mac.menu], hi, sh, Plain, NoShape
+
+#############################################################################
+# 5. Window decoration
+#############################################################################
+
+Style * Colorset 1, HilightColorset 2, BorderColorset 3, HilightBorderColorset 4
+Style * FvwmBorder, FirmBorder, !Handles, BorderWidth 1, HandleWidth 1
+Style * MWMButtons, MwmDecor, HintOverride
+Style * Font "xft:$[infostore.mac.font]:semibold:pixelsize=$[infostore.mac.fs_title]:antialias=True"
+Style * TitleFormat %n
+
+BorderStyle Simple -- NoInset Flat
+
+# Button positions: [1 3 5  title  6 4 2].  Only the left three are bound.
+#   1 close (red)   3 minimise (yellow)   5 zoom / full screen (green)
+TitleStyle Centered Height $[infostore.mac.title_h] -- Flat
+TitleStyle Active   (TiledPixmap title-on.png -- Flat)
+TitleStyle Inactive (TiledPixmap title-off.png -- Flat)
+
+ButtonStyle All -- Flat UseTitleStyle
+# ("Toggled" is the same button on a zoomed window.)
+AddButtonStyle 1 ActiveUp (Pixmap close-up.png -- Flat) ActiveDown (Pixmap close-down.png -- Flat) Inactive (Pixmap close-off.png -- Flat)
+AddButtonStyle 1 ToggledActiveUp (Pixmap close-up.png -- Flat) ToggledActiveDown (Pixmap close-down.png -- Flat) ToggledInactive (Pixmap close-off.png -- Flat)
+AddButtonStyle 3 ActiveUp (Pixmap min-up.png -- Flat) ActiveDown (Pixmap min-down.png -- Flat) Inactive (Pixmap min-off.png -- Flat)
+AddButtonStyle 3 ToggledActiveUp (Pixmap min-up.png -- Flat) ToggledActiveDown (Pixmap min-down.png -- Flat) ToggledInactive (Pixmap min-off.png -- Flat)
+AddButtonStyle 5 ActiveUp (Pixmap zoom-up.png -- Flat) ActiveDown (Pixmap zoom-down.png -- Flat) Inactive (Pixmap zoom-off.png -- Flat)
+AddButtonStyle 5 ToggledActiveUp (Pixmap zoom-up.png -- Flat) ToggledActiveDown (Pixmap zoom-down.png -- Flat) ToggledInactive (Pixmap zoom-off.png -- Flat)
+ButtonStyle 1 - Clear
+ButtonStyle 3 - Clear MwmDecorMin
+ButtonStyle 5 - Clear MwmDecorMax
+
+#############################################################################
+# 6. Functions
+#############################################################################
+
+DestroyFunc MacRaiseMove
+AddToFunc   MacRaiseMove
++ I Raise
++ M Move
++ D MacZoom
+
+DestroyFunc MacRaiseResize
+AddToFunc   MacRaiseResize
++ I Raise
++ M Resize
+
+DestroyFunc MacWindowDrag
+AddToFunc   MacWindowDrag
++ I Raise
++ M $0
+
+DestroyFunc MacCmdClick
+AddToFunc   MacCmdClick
++ C Mac click ctrl
++ H Mac click ctrl
+
+# Option-click on the green button, or double-click the title: classic "zoom".
+DestroyFunc MacZoom
+AddToFunc   MacZoom
++ I ThisWindow (Maximizable) Maximize 100 100
+
+DestroyFunc MacFullScreen
+AddToFunc   MacFullScreen
++ I ThisWindow SendToModule MacShell fullscreen $[w.id]
+
+# Green button: click = full screen, press and hold = tiling menu.
+DestroyFunc MacGreenButton
+AddToFunc   MacGreenButton
++ C MacFullScreen
++ H Menu MacMenuTile
+
+DestroyFunc MacMinimize
+AddToFunc   MacMinimize
++ I ThisWindow (Iconifiable) Iconify on
+
+# MacTile width% height% x-position y-position (0 = left/top, 1 = right/bottom)
+DestroyFunc MacTile
+AddToFunc   MacTile
++ I ThisWindow (Maximizable) ResizeMoveMaximize \
+    frame $[math./.$[math.*.$[wa.width],$0],100]p \
+    $[math./.$[math.*.$[wa.height],$1],100]p \
+    $[math.+.$[wa.x],$[math./.$[math.*.$[wa.width],$2],100]]p \
+    $[math.+.$[wa.y],$[math./.$[math.*.$[wa.height],$3],100]]p
+
+DestroyFunc MacCenter
+AddToFunc   MacCenter
++ I ThisWindow Move \
+    $[math.+.$[wa.x],$[math./.$[math.-.$[wa.width],$[w.width]],2]]p \
+    $[math.+.$[wa.y],$[math./.$[math.-.$[wa.height],$[w.height]],2]]p
+
+DestroyFunc MacSpace
+AddToFunc   MacSpace
++ I GotoDesk $0 0 $[math.-.$[infostore.mac.spaces],1]
+
+DestroyFunc MacMoveToSpace
+AddToFunc   MacMoveToSpace
++ I ThisWindow MoveToDesk 0 $0
++ I GotoDesk 0 $0
+
+# Sends a command to the shell module: spotlight, launchpad, mission, ...
+DestroyFunc Mac
+AddToFunc   Mac
++ I SendToModule MacShell $*
+
+#############################################################################
+# 7. Menus
+#############################################################################
+
+MenuStyle * MenuColorset 5, ActiveColorset 6, GreyedColorset 7, TitleColorset 8
+MenuStyle * Hilight3DOff, HilightBack, !HilightTitleBack, ActiveFore
+MenuStyle * BorderWidth 1, SeparatorsShort, TitleUnderlines0, TrianglesSolid, TrianglesUseFore
+MenuStyle * Font "xft:$[infostore.mac.font]:pixelsize=$[infostore.mac.fs_menu]:antialias=True"
+MenuStyle * ItemFormat "%|%$[infostore.mac.pad_l].0l%$[infostore.mac.pad_c].0r%$[infostore.mac.pad_c].$[infostore.mac.pad_v]>%$[infostore.mac.pad_v].0|"
+MenuStyle * VerticalItemSpacing $[infostore.mac.pad_v] $[infostore.mac.pad_v]
+MenuStyle * VerticalMargins $[infostore.mac.pad_menu] $[infostore.mac.pad_menu]
+MenuStyle * PopupDelayed, PopupDelay 120, PopdownDelayed, PopdownDelay 120
+MenuStyle * !AutomaticHotkeys, !Animation, PopupOffset 0 100
+
+DestroyMenu MacMenuDesktop
+AddToMenu   MacMenuDesktop
++ "New Folder"              Mac newfolder
++ ""                        Nop
++ "Open Finder"             Exec exec $[infostore.mac.app_files]
++ "Open Terminal"           Exec exec $[infostore.mac.app_terminal]
++ ""                        Nop
++ "Change Wallpaper..."     Mac wallpaper
++ "Light / Dark Mode"       Mac appearance
++ "Desktop Settings..."     Mac prefs
++ ""                        Nop
++ "Mission Control"         Mac mission
++ "Spaces"                  Popup MacMenuSpaces
++ ""                        Nop
++ "Reload FVWM"             Restart
++ "Log Out..."              Mac logout
+
+DestroyMenu MacMenuSpaces
+AddToMenu   MacMenuSpaces
++ "Desktop 1"  GotoDesk 0 0
++ "Desktop 2"  GotoDesk 0 1
++ "Desktop 3"  GotoDesk 0 2
++ "Desktop 4"  GotoDesk 0 3
+
+DestroyMenu MacMenuTile
+AddToMenu   MacMenuTile
++ "Full Screen"             MacFullScreen
++ "Zoom"                    MacZoom
++ ""                        Nop
++ "Fill"                    MacTile 100 100 0 0
++ "Center"                  MacCenter
++ ""                        Nop
++ "Left Half"               MacTile 50 100 0 0
++ "Right Half"              MacTile 50 100 50 0
++ "Top Half"                MacTile 100 50 0 0
++ "Bottom Half"             MacTile 100 50 0 50
++ ""                        Nop
++ "Top Left"                MacTile 50 50 0 0
++ "Top Right"               MacTile 50 50 50 0
++ "Bottom Left"             MacTile 50 50 0 50
++ "Bottom Right"            MacTile 50 50 50 50
+
+DestroyMenu MacMenuWindow
+AddToMenu   MacMenuWindow
++ "Minimize"                MacMinimize
++ "Zoom"                    MacZoom
++ "Move && Resize"          Popup MacMenuTile
++ ""                        Nop
++ "Move to Space"           Popup MacMenuMoveSpace
++ "Show on All Spaces"      Stick
++ "Keep on Top"             Layer 0 $[math.-.6,$[w.layer]]
++ ""                        Nop
++ "Close"                   Close
++ "Force Quit"              Destroy
+
+DestroyMenu MacMenuMoveSpace
+AddToMenu   MacMenuMoveSpace
++ "Desktop 1"  MacMoveToSpace 0
++ "Desktop 2"  MacMoveToSpace 1
++ "Desktop 3"  MacMoveToSpace 2
++ "Desktop 4"  MacMoveToSpace 3
+
+#############################################################################
+# 8. Mouse
+#############################################################################
+
+# Remove fvwm's built-in bindings first (left-click root menu and so on).
+Silent Mouse 1 R A -
+Silent Mouse 2 R A -
+Silent Mouse 3 R A -
+
+Mouse 1 T    A Function MacRaiseMove
+Mouse 3 T    A Menu MacMenuWindow
+Mouse 1 FS   A Function MacRaiseResize
+Mouse 1 1    A Close
+Mouse 1 3    A Function MacMinimize
+Mouse 1 5    M Function MacZoom
+Mouse 1 5    N Function MacGreenButton
+Mouse 3 5    A Menu MacMenuTile
+Mouse 3 R    A Menu MacMenuDesktop
+Mouse 1 R    C Menu MacMenuDesktop
+
+# With Ctrl+Cmd held, a window can be moved (or, with the right button, resized)
+# from anywhere inside it.
+Mouse 1 W    C4 Function MacWindowDrag Move
+Mouse 3 W    C4 Function MacWindowDrag "Resize Direction Automatic"
+# Cmd+click becomes the Ctrl+click that programs expect: open a link in a new
+# tab, or add to the selection.
+Mouse 1 W    4 Function MacCmdClick
+
+#############################################################################
+# 9. Keyboard
+#############################################################################
+
+# --- Applications and windows
+Key Tab      A 4   Mac switcher next
+Key Tab      A 4S  Mac switcher prev
+Key Tab      A M   Mac switcher next
+Key Tab      A MS  Mac switcher prev
+Key grave    A 4   Mac cycle next
+Key grave    A 4S  Mac cycle prev
+Key Q        A 4   Mac quit
+Key W        A 4   Mac close
+Key M        A 4   Current MacMinimize
+Key H        A 4   Mac hide
+Key H        A 4M  Mac hide-others
+Key Escape   A 4M  Mac forcequit
+Key F        A C4  Current MacFullScreen
+
+# --- Shell
+Key space    A 4   Mac spotlight
+Key F4       A N   Mac launchpad
+Key F3       A N   Mac mission
+Key Up       A C   Mac mission
+Key Down     A C   Mac expose
+Key F11      A N   Mac desktop
+Key F2       A C   Mac menubar
+Key D        A 4M  Mac dock-autohide
+Key Q        A C4  Mac lock
+Key Q        A 4S  Mac logout
+
+# --- Spaces
+Key Left     A C   Function MacSpace -1
+Key Right    A C   Function MacSpace 1
+Key 1        A C   GotoDesk 0 0
+Key 2        A C   GotoDesk 0 1
+Key 3        A C   GotoDesk 0 2
+Key 4        A C   GotoDesk 0 3
+
+# --- Window tiling (Sequoia uses Fn-Ctrl; here it is Ctrl-Cmd)
+Key Left     A C4  Current MacTile 50 100 0 0
+Key Right    A C4  Current MacTile 50 100 50 0
+Key Up       A C4  Current MacTile 100 100 0 0
+Key C        A C4  Current MacCenter
+
+# --- Screenshots (saved to the desktop; add Ctrl to copy instead)
+Key 3        A 4S  Mac screenshot screen
+Key 4        A 4S  Mac screenshot area
+Key 5        A 4S  Mac screenshot window
+Key 3        A C4S Mac screenshot screen copy
+Key 4        A C4S Mac screenshot area copy
+Key 5        A C4S Mac screenshot window copy
+
+# --- Media keys
+Silent Key XF86AudioRaiseVolume  A A Mac volume up
+Silent Key XF86AudioLowerVolume  A A Mac volume down
+Silent Key XF86AudioMute         A A Mac volume mute
+Silent Key XF86MonBrightnessUp   A A Mac brightness up
+Silent Key XF86MonBrightnessDown A A Mac brightness down
+
+# --- Cmd shortcuts, translated to what Linux programs expect.  Terminals and
+#     some programs need other keys: see lib/shortcuts.py.
+#     (cmd_shortcuts = no in settings.ini turns the translation off.)
+Key A            A 4   Mac key ctrl+a
+Key C            A 4   Mac key ctrl+c
+Key V            A 4   Mac key ctrl+v
+Key V            A 4S  Mac key ctrl+shift+v
+Key X            A 4   Mac key ctrl+x
+Key Z            A 4   Mac key ctrl+z
+Key Z            A 4S  Mac key ctrl+shift+z
+Key S            A 4   Mac key ctrl+s
+Key S            A 4S  Mac key ctrl+shift+s
+Key O            A 4   Mac key ctrl+o
+Key P            A 4   Mac key ctrl+p
+Key P            A 4S  Mac key ctrl+shift+p
+Key F            A 4   Mac key ctrl+f
+Key G            A 4   Mac key ctrl+g
+Key G            A 4S  Mac key ctrl+shift+g
+Key N            A 4   Mac key ctrl+n
+Key N            A 4S  Mac key ctrl+shift+n
+Key T            A 4   Mac key ctrl+t
+Key T            A 4S  Mac key ctrl+shift+t
+Key R            A 4   Mac key ctrl+r
+Key R            A 4S  Mac key ctrl+shift+r
+Key L            A 4   Mac key ctrl+l
+Key B            A 4   Mac key ctrl+b
+Key I            A 4   Mac key ctrl+i
+Key I            A 4M  Mac key ctrl+shift+i
+Key U            A 4   Mac key ctrl+u
+Key D            A 4   Mac key ctrl+d
+Key E            A 4   Mac key ctrl+e
+Key J            A 4   Mac key ctrl+j
+Key K            A 4   Mac key ctrl+k
+Key Y            A 4   Mac key ctrl+y
+Key Return       A 4   Mac key ctrl+Return
+Key slash        A 4   Mac key ctrl+slash
+Key period       A 4S  Mac key ctrl+shift+period
+Key comma        A 4   Mac key ctrl+comma
+Key equal        A 4   Mac key ctrl+plus
+Key plus         A 4S  Mac key ctrl+plus
+Key minus        A 4   Mac key ctrl+minus
+Key 0            A 4   Mac key ctrl+0
+# Tabs
+Key 1            A 4   Mac key alt+1
+Key 2            A 4   Mac key alt+2
+Key 3            A 4   Mac key alt+3
+Key 4            A 4   Mac key alt+4
+Key 5            A 4   Mac key alt+5
+Key 6            A 4   Mac key alt+6
+Key 7            A 4   Mac key alt+7
+Key 8            A 4   Mac key alt+8
+Key 9            A 4   Mac key alt+9
+Key bracketleft  A 4S  Mac key ctrl+Page_Up
+Key bracketright A 4S  Mac key ctrl+Page_Down
+Key Left         A 4M  Mac key ctrl+Page_Up
+Key Right        A 4M  Mac key ctrl+Page_Down
+# Back and forward
+Key bracketleft  A 4   Mac key alt+Left
+Key bracketright A 4   Mac key alt+Right
+# Moving, selecting and deleting in text
+Key Left         A 4   Mac key Home
+Key Left         A 4S  Mac key shift+Home
+Key Right        A 4   Mac key End
+Key Right        A 4S  Mac key shift+End
+Key Up           A 4   Mac key ctrl+Home
+Key Up           A 4S  Mac key ctrl+shift+Home
+Key Down         A 4   Mac key ctrl+End
+Key Down         A 4S  Mac key ctrl+shift+End
+Key Left         A M   Mac key ctrl+Left
+Key Left         A MS  Mac key ctrl+shift+Left
+Key Right        A M   Mac key ctrl+Right
+Key Right        A MS  Mac key ctrl+shift+Right
+Key BackSpace    A M   Mac key ctrl+BackSpace
+Key Delete       A M   Mac key ctrl+Delete
+Key BackSpace    A 4   Mac key shift+Home BackSpace
+
+# Personal additions, kept out of this file.
+Test (f $[infostore.mac.root]/local.config) Read $[infostore.mac.root]/local.config

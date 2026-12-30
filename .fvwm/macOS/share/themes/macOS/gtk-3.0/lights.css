@@ -1,0 +1,22 @@
+headerbar button.titlebutton,
+.titlebar button.titlebutton {
+  min-width: 12px; min-height: 12px;
+  padding: 0; margin: 0 1px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  box-shadow: none; text-shadow: none; -gtk-icon-shadow: none;
+  background-image: none;
+  color: transparent;
+}
+headerbar button.titlebutton image,
+.titlebar button.titlebutton image { -gtk-icon-transform: scale(0.6); }
+button.titlebutton.close    { background-color: #ff5f57; border-color: #e0443e; }
+button.titlebutton.minimize { background-color: #febc2e; border-color: #dea123; }
+button.titlebutton.maximize { background-color: #28c840; border-color: #1aab29; }
+headerbar button.titlebutton:hover,
+.titlebar button.titlebutton:hover { color: rgba(0, 0, 0, 0.6); }
+button.titlebutton:active { background-image: image(rgba(0, 0, 0, 0.18)); }
+headerbar button.titlebutton:backdrop,
+.titlebar button.titlebutton:backdrop {
+  background-color: #cfcfcf; border-color: #bfbfbf;
+}

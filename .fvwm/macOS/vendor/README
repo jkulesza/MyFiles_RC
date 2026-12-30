@@ -1,0 +1,5 @@
+Unmodified binaries from the Debian 13 (amd64) packages picom 12.5-1 and
+libxcb-composite0 1.17.0-2+b1, bundled so that window shadows work without
+root access.  Not used, and safe to delete, once picom is installed:
+
+    sudo apt install picom

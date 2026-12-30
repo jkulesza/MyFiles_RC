@@ -1,0 +1,64 @@
+#!/usr/bin/python3
+"""Run picom for window shadows, with sizes that follow the interface scale.
+
+Uses the installed picom, or else the copy in vendor/.  Called each time fvwm
+starts or restarts: a copy already running with the right settings is kept.
+"""
+import os
+import shutil
+import signal
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "lib"))
+sys.dont_write_bytecode = True
+from common import Theme
+
+t = Theme()
+display = os.environ.get("DISPLAY", ":0").replace("/", "_")
+pidfile = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp",
+                       f"macos-picom-{os.getuid()}{display}")
+env = dict(os.environ)
+exe = shutil.which("picom")
+if not exe:
+    exe = os.path.join(ROOT, "vendor", "picom", "picom")
+    env["LD_LIBRARY_PATH"] = ":".join(filter(None, (
+        os.path.dirname(exe), env.get("LD_LIBRARY_PATH"))))
+
+# A wide, soft shadow that falls below the window, as on a Mac.
+blur = t.px(26)
+args = [exe, "--config", os.path.join(ROOT, "picom.conf"),
+        "--corner-radius", str(t.px(10)),
+        "--shadow-radius", str(blur),
+        "--shadow-offset-x", str(-blur),
+        "--shadow-offset-y", str(t.px(13) - blur),
+        "--shadow-opacity", "0.85" if t.dark else "0.75"]
+wanted = t.cp.getboolean("general", "shadows", fallback=True)
+
+
+def running():
+    """(pid, arguments) of the picom this script started, if still alive."""
+    try:
+        with open(pidfile) as f:
+            pid = int(f.read())
+        with open(f"/proc/{pid}/cmdline") as f:
+            cmd = f.read().split("\0")[:-1]
+        return (pid, cmd) if "picom" in os.path.basename(cmd[0]) else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+old = running()
+if old and (not wanted or old[1] != args):
+    os.kill(old[0], signal.SIGTERM)
+    for _ in range(40):
+        if not running():
+            break
+        time.sleep(.05)
+elif old:
+    sys.exit(0)
+if wanted:
+    with open(pidfile, "w") as f:
+        f.write(str(os.getpid()))
+    os.execve(exe, args, env)

@@ -1,0 +1,3 @@
+/* Adwaita with macOS-coloured selections and traffic-light window buttons. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css");
+@import url("lights.css");

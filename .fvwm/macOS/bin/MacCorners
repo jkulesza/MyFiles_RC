@@ -1,0 +1,369 @@
+#!/usr/bin/python3
+"""fvwm module: rounded window corners and easy-to-grab window edges.
+
+Corners use the X Shape extension, so they need no compositor; they are left
+alone while one is running, because compositors round corners more smoothly.
+
+Edges: borders are one pixel wide, so an invisible ring a few pixels wide
+follows the active window and starts a resize when dragged, as macOS does.
+"""
+import ctypes as C
+import os
+import select
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "lib"))
+sys.dont_write_bytecode = True
+from common import Theme
+from fvwm import Fvwm
+
+X = C.CDLL("libX11.so.6")
+E = C.CDLL("libXext.so.6")
+XID, P, I, U = C.c_ulong, C.c_void_p, C.c_int, C.c_uint
+X.XOpenDisplay.restype = P
+X.XDefaultRootWindow.restype = XID
+X.XInternAtom.restype = XID
+X.XGetSelectionOwner.restype = XID
+
+
+class Rect(C.Structure):
+    _fields_ = [("x", C.c_short), ("y", C.c_short),
+                ("w", C.c_ushort), ("h", C.c_ushort)]
+
+
+class Attr(C.Structure):
+    _fields_ = [("x", I), ("y", I), ("width", I), ("height", I),
+                ("border", I), ("depth", I), ("visual", P), ("root", XID),
+                ("cls", I), ("bit_gravity", I), ("win_gravity", I),
+                ("backing", I), ("planes", XID), ("pixel", XID),
+                ("save_under", I), ("colormap", XID), ("installed", I),
+                ("map_state", I), ("all_masks", C.c_long),
+                ("your_mask", C.c_long), ("no_propagate", C.c_long),
+                ("override", I), ("screen", P)]
+
+
+class ClassHint(C.Structure):
+    _fields_ = [("name", P), ("cls", P)]
+
+
+class Any(C.Structure):
+    _fields_ = [("type", I), ("serial", C.c_ulong), ("send", I),
+                ("display", P), ("event", XID), ("window", XID),
+                ("x", I), ("y", I), ("w", I), ("h", I)]
+
+
+class ShapeEv(C.Structure):
+    _fields_ = [("type", I), ("serial", C.c_ulong), ("send", I),
+                ("display", P), ("window", XID), ("kind", I),
+                ("x", I), ("y", I), ("w", U), ("h", U),
+                ("time", C.c_ulong), ("shaped", I)]
+
+
+class Pointer(C.Structure):         # shared start of button and motion events
+    _fields_ = [("type", I), ("serial", C.c_ulong), ("send", I),
+                ("display", P), ("window", XID), ("root", XID), ("sub", XID),
+                ("time", C.c_ulong), ("x", I), ("y", I), ("x_root", I),
+                ("y_root", I), ("state", U), ("button", U)]
+
+
+class Prop(C.Structure):
+    _fields_ = [("type", I), ("serial", C.c_ulong), ("send", I),
+                ("display", P), ("window", XID), ("atom", XID)]
+
+
+class SetAttr(C.Structure):         # XSetWindowAttributes
+    _fields_ = [("bg_pixmap", XID), ("bg", XID), ("border_pixmap", XID),
+                ("border", XID), ("bit_gravity", I), ("win_gravity", I),
+                ("backing", I), ("planes", XID), ("pixel", XID),
+                ("save_under", I), ("event_mask", C.c_long),
+                ("no_propagate", C.c_long), ("override", I),
+                ("colormap", XID), ("cursor", XID)]
+
+
+class Changes(C.Structure):         # XWindowChanges
+    _fields_ = [("x", I), ("y", I), ("w", I), ("h", I), ("border", I),
+                ("sibling", XID), ("mode", I)]
+
+
+class Event(C.Union):
+    _fields_ = [("type", I), ("any", Any), ("shape", ShapeEv),
+                ("pointer", Pointer), ("prop", Prop),
+                ("pad", C.c_long * 24)]
+
+
+# Windows may vanish between an event and our reply: ignore X errors.
+HANDLER = C.CFUNCTYPE(I, P, P)(lambda d, e: 0)
+X.XSetErrorHandler(HANDLER)
+d = P(X.XOpenDisplay(None))
+root = XID(X.XDefaultRootWindow(d))
+base, errbase = I(), I()
+if not E.XShapeQueryExtension(d, C.byref(base), C.byref(errbase)):
+    sys.exit("MacCorners: X server has no Shape extension")
+WM_CHECK = X.XInternAtom(d, b"_NET_SUPPORTING_WM_CHECK", 0)
+ACTIVE = X.XInternAtom(d, b"_NET_ACTIVE_WINDOW", 0)
+CM = X.XInternAtom(d, b"_NET_WM_CM_S0", 0)
+
+theme = Theme()
+RADIUS, MENU_RADIUS = theme.px(10), theme.px(6)
+known = {}      # frame -> radius
+BASE = None
+
+
+def children(w):
+    r, p, kids, n = XID(), XID(), C.POINTER(XID)(), U()
+    if not X.XQueryTree(d, XID(w), C.byref(r), C.byref(p), C.byref(kids),
+                        C.byref(n)):
+        return []
+    out = [kids[i] for i in range(n.value)]
+    if kids:
+        X.XFree(kids)
+    return out
+
+
+def root_window_property(atom):
+    """The window id stored in a property of the root window, or 0."""
+    t, f, n, left, data = XID(), I(), C.c_ulong(), C.c_ulong(), P()
+    X.XGetWindowProperty(d, root, XID(atom), C.c_long(0), C.c_long(1), 0,
+                         XID(0), C.byref(t), C.byref(f), C.byref(n),
+                         C.byref(left), C.byref(data))
+    if not data:
+        return 0
+    w = C.cast(data, C.POINTER(XID))[0] if n.value else 0
+    X.XFree(data)
+    return w
+
+
+def fvwm_base():
+    """Resource-id prefix shared by every window fvwm itself creates."""
+    return root_window_property(WM_CHECK) & ~0x1fffff
+
+
+def client_of(frame):
+    """The program window that fvwm has reparented into this frame."""
+    for holder in children(frame):
+        for w in children(holder):
+            if w & ~0x1fffff != BASE:
+                return w
+    return None
+
+
+def class_of(w):
+    h = ClassHint()
+    if not X.XGetClassHint(d, XID(w), C.byref(h)):
+        return ""
+    s = C.string_at(h.cls).decode("latin-1") if h.cls else ""
+    for p in (h.name, h.cls):
+        if p:
+            X.XFree(P(p))
+    return s
+
+
+def is_shaped(w):
+    b, c = I(), I()
+    v = [I() for _ in range(4)] + [U() for _ in range(4)]
+    a = v[0], v[1], v[4], v[5]
+    k = v[2], v[3], v[6], v[7]
+    E.XShapeQueryExtents(d, XID(w), C.byref(b), *map(C.byref, a), C.byref(c),
+                         *map(C.byref, k))
+    return bool(b.value)
+
+
+def attributes(w):
+    a = Attr()
+    return a if X.XGetWindowAttributes(d, XID(w), C.byref(a)) else None
+
+
+def rounded(w, h, r):
+    rects = []
+    r = min(r, w // 2, h // 2)
+    for y in range(r):
+        dx = round(r - (r * r - (r - y - .5) ** 2) ** .5)
+        rects += [Rect(dx, y, w - 2 * dx, 1), Rect(dx, h - 1 - y, w - 2 * dx, 1)]
+    rects.append(Rect(0, r, w, h - 2 * r))
+    return (Rect * len(rects))(*rects), len(rects)
+
+
+def apply(w, a=None):
+    a = a or attributes(w)
+    if not a or w not in known:
+        return
+    b = a.border
+    width, height = a.width + 2 * b, a.height + 2 * b
+    sw, sh = X.XDisplayWidth(d, 0), X.XDisplayHeight(d, 0)
+    if a.width >= sw and a.height >= sh:        # full screen
+        E.XShapeCombineMask(d, XID(w), 0, 0, 0, XID(0), 0)
+        return
+    rects, n = rounded(width, height, known[w])
+    E.XShapeCombineRectangles(d, XID(w), 0, -b, -b, rects, n, 0, 0)
+
+
+def adopt(w):
+    """Start managing a window if it is an fvwm frame or an fvwm menu."""
+    if w in known:
+        apply(w)
+        return
+    a = attributes(w)
+    if not a or a.cls != 1 or a.map_state == 0 or a.width < 40 or a.x < -a.width:
+        return
+    if w & ~0x1fffff != BASE:
+        return
+    if children(w):
+        client = client_of(w)
+        if (not client or is_shaped(client)
+                or class_of(client) in ("MacShell", "MacShellPanel")):
+            return
+        known[w] = RADIUS
+    elif a.height >= 60:        # skips screen-edge strips and size readouts
+        known[w] = MENU_RADIUS
+    else:
+        return
+    E.XShapeSelectInput(d, XID(w), C.c_ulong(1))
+    apply(w, a)
+
+
+def compositor():
+    return bool(X.XGetSelectionOwner(d, XID(CM)))
+
+
+def frame_of(client):
+    w = client
+    while True:
+        r, p, kids, n = XID(), XID(), C.POINTER(XID)(), U()
+        if not X.XQueryTree(d, XID(w), C.byref(r), C.byref(p), C.byref(kids),
+                            C.byref(n)):
+            return 0
+        if kids:
+            X.XFree(kids)
+        if p.value in (0, root.value):
+            return w if w != client else 0
+        w = p.value
+
+
+class Edges:
+    """The invisible resize ring around the active window."""
+    CURSORS = dict(N=138, S=16, E=96, W=70, NE=136, NW=134, SE=14, SW=12)
+
+    def __init__(self, fv):
+        self.fv = fv
+        self.m, self.corner = theme.px(4), theme.px(14)
+        self.client = self.frame = 0
+        self.where = None
+        self.geo = (0, 0, 1, 1)
+        at = SetAttr(override=1, event_mask=(1 << 2) | (1 << 6))
+        X.XCreateWindow.restype = XID
+        self.win = X.XCreateWindow(
+            d, root, 0, 0, 1, 1, 0, 0, U(2), P(0),       # 2 = InputOnly
+            C.c_ulong((1 << 9) | (1 << 11)), C.byref(at))
+        X.XCreateFontCursor.restype = XID
+        self.cursors = {k: X.XCreateFontCursor(d, U(v))
+                        for k, v in self.CURSORS.items()}
+
+    def follow(self):
+        """Attach to whichever window is active now."""
+        self.client = root_window_property(ACTIVE)
+        self.frame = frame_of(self.client) if self.client else 0
+        if self.frame and class_of(self.client) == "MacShell":
+            self.frame = 0
+        self.place()
+
+    def place(self):
+        a = attributes(self.frame) if self.frame else None
+        if (not a or a.map_state != 2
+                or a.width >= X.XDisplayWidth(d, 0)
+                and a.height >= X.XDisplayHeight(d, 0)):
+            X.XUnmapWindow(d, XID(self.win))
+            return
+        m, w, h = self.m, a.width, a.height
+        self.geo = (a.x, a.y, w, h)
+        ch = Changes(a.x - m, a.y - m, w + 2 * m, h + 2 * m, 0, self.frame, 0)
+        X.XConfigureWindow(d, XID(self.win), U(0x6f), C.byref(ch))
+        ring = (Rect * 4)(Rect(0, 0, w + 2 * m, m),
+                          Rect(0, h + m, w + 2 * m, m),
+                          Rect(0, m, m, h), Rect(w + m, m, m, h))
+        E.XShapeCombineRectangles(d, XID(self.win), 0, 0, 0, ring, 4, 0, 0)
+        X.XMapWindow(d, XID(self.win))
+
+    def side(self, x, y):
+        _x, _y, w, h = self.geo
+        w, h, c = w + 2 * self.m, h + 2 * self.m, self.corner + self.m
+        ns = "N" if y < c else "S" if y >= h - c else ""
+        ew = "W" if x < c else "E" if x >= w - c else ""
+        if ns and ew:
+            return ns + ew
+        return ("N" if y < self.m else "S" if y >= h - self.m
+                else "W" if x < self.m else "E")
+
+    def motion(self, e):
+        s = self.side(e.x, e.y)
+        if s != self.where:
+            self.where = s
+            X.XDefineCursor(d, XID(self.win), XID(self.cursors[s]))
+
+    def press(self, e):
+        if e.button != 1:
+            return
+        X.XUngrabPointer(d, C.c_ulong(0))   # hand the drag over to fvwm
+        X.XSync(d, 0)
+        self.fv.send("Raise", self.client)
+        self.fv.send("Resize Direction " + self.side(e.x, e.y), self.client)
+
+
+def main():
+    global BASE
+    fv = Fvwm()
+    fv.ready(0)
+    BASE = fvwm_base()
+    X.XSelectInput(d, root, C.c_long(1 << 19 | 1 << 22))
+    edges = Edges(fv)           # (substructure and property changes)
+    edges.follow()
+    active = not compositor()
+    if active:
+        for w in children(root.value):
+            adopt(w)
+    ev, moved = Event(), False
+    xfd = X.XConnectionNumber(d)
+    while True:
+        while X.XPending(d):
+            X.XNextEvent(d, C.byref(ev))
+            if ev.type == 28:                       # PropertyNotify
+                if ev.prop.atom == ACTIVE:
+                    edges.follow()
+            elif ev.type == 4:                      # ButtonPress
+                edges.press(ev.pointer)
+            elif ev.type == 6:                      # MotionNotify
+                edges.motion(ev.pointer)
+            elif ev.any.window == edges.win:
+                continue
+            if ev.type in (18, 19, 22):             # unmap, map, configure
+                moved = True                        # (includes restacking)
+            if ev.type == 17:                       # DestroyNotify
+                known.pop(ev.any.window, None)
+            elif not active:
+                continue
+            elif ev.type == 19:                     # MapNotify
+                adopt(ev.any.window)
+            elif ev.type == 22 and ev.any.window in known:  # ConfigureNotify
+                apply(ev.any.window)
+            elif (ev.type == base.value and ev.shape.kind == 0
+                  and not ev.shape.shaped):         # fvwm cleared our shape
+                a = attributes(ev.shape.window)
+                if a and a.width < X.XDisplayWidth(d, 0):
+                    apply(ev.shape.window, a)
+        if moved:
+            moved = False
+            edges.place()
+        X.XFlush(d)
+        r = select.select([xfd, fv.fd], [], [], 2)[0]
+        if fv.fd in r and fv.strings() is None:
+            return
+        if not r and compositor() == active:
+            active = not active
+            for w in children(root.value):
+                if active:
+                    adopt(w)
+                elif w in known:
+                    E.XShapeCombineMask(d, XID(w), 0, 0, 0, XID(0), 0)
+
+
+main()

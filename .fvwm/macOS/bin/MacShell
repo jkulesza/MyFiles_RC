@@ -1,0 +1,672 @@
+#!/usr/bin/python3
+"""fvwm module: menu bar, Dock, app switcher, Spotlight, Mission Control.
+
+Started from the fvwm config with "Module MacShell".  Key and menu bindings
+talk to it with "SendToModule MacShell <command>"; see Shell.command().
+"""
+import os
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "lib"))
+sys.dont_write_bytecode = True
+
+import cairo
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("Wnck", "3.0")
+gi.require_version("GdkX11", "3.0")
+from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, Wnck
+
+import system
+from apps import Apps
+from common import Theme, app as app_cmd, save_state
+from fvwm import Fvwm
+from ui import Kit, Popup, button, confirm, label, rounded
+from bar import Bar
+from dock import Dock
+from overlay import Hud, Launchpad, Mission, Spotlight, Switcher
+from selector import Selector
+from shortcuts import translate
+from xkeys import XKeys
+
+
+class Shell:
+    root = ROOT
+
+    def __init__(self):
+        self.fv = Fvwm()
+        os.chdir(os.path.expanduser("~"))   # programs we start inherit this
+        self.theme = Theme()
+        self.cp = self.theme.cp
+        GLib.set_prgname("MacShell")
+        Gdk.set_program_class("MacShell")
+        s = Gtk.Settings.get_default()
+        s.set_property("gtk-theme-name", "Adwaita")
+        s.set_property("gtk-application-prefer-dark-theme", self.theme.dark)
+        s.set_property("gtk-icon-theme-name", "Papirus")
+        disp = Gdk.Display.get_default()
+        self.disp = disp
+        mon = disp.get_primary_monitor() or disp.get_monitor(0)
+        self.kit = Kit(self.theme, mon.get_geometry())
+        self.keys = XKeys(lambda ms, f: GLib.timeout_add(
+            ms, lambda: f() and False))
+        self.apps = Apps()
+        self.shots = {}
+        self.shown_desktop = []
+        self.peek = False
+
+        self.screen = Wnck.Screen.get_default()
+        self.screen.force_update()
+        self.apps.refresh(self.screen)
+        self.win = self.screen.get_active_window()  # last focused window
+        self.front = self.apps.focused(self.win)
+        self.bar = Bar(self)
+        self.bar.set_app(self.front)
+        self.dock = Dock(self)
+
+        self.pending = 0
+        for sig in ("window-opened", "window-closed"):
+            self.screen.connect(sig, self._windows_changed)
+        self.screen.connect("window-opened", self._watch)
+        self.screen.connect("active-window-changed", self._active_changed)
+        self.screen.connect("active-workspace-changed",
+                            lambda *_a: self.check_fullscreen())
+        for w in self.screen.get_windows():
+            self._watch(None, w)
+        Gio.AppInfoMonitor.get().connect("changed", self._apps_changed)
+        GLib.timeout_add(150, self._peek_bar)
+        GLib.io_add_watch(self.fv.fd, GLib.PRIORITY_DEFAULT,
+                          GLib.IO_IN | GLib.IO_HUP, self._from_fvwm)
+        self.fv.ready()
+
+    # ---- events
+    def _from_fvwm(self, _fd, _cond):
+        lines = self.fv.strings()
+        if lines is None:
+            Gtk.main_quit()
+            return False
+        for line in lines:
+            try:
+                self.command(line)
+            except Exception:           # one bad command must not end the bar
+                import traceback
+                traceback.print_exc()
+        return True
+
+    def _watch(self, _screen, win):
+        win.connect("state-changed", self._windows_changed)
+        win.connect("name-changed", self._windows_changed)
+
+    def _windows_changed(self, *_a):
+        """Coalesce bursts of window events into one refresh."""
+        if not self.pending:
+            self.pending = GLib.timeout_add(40, self._refresh)
+
+    def _refresh(self):
+        self.pending = 0
+        self.apps.refresh(self.screen)
+        self.dock.rebuild()
+        self.bar.update_windows()
+        self.check_fullscreen()
+        return False
+
+    def _active_changed(self, *_a):
+        win = self.screen.get_active_window()
+        cls = (win.get_class_group_name() or "").lower() if win else "macshell"
+        if cls == "macshell" and self.win in self.stacked():
+            return      # a menu or panel is open; the program is still current
+        self.win = win
+        app = self.apps.focused(win)
+        self.front = app
+        self.bar.set_app(app)
+        self._windows_changed()
+
+    def _apps_changed(self, *_a):
+        self.apps.reload()
+        self._windows_changed()
+
+    # ---- full screen: the bar and Dock step aside, as on a Mac
+    def check_fullscreen(self):
+        w = self.active()
+        full = bool(w and w.is_fullscreen() and not self.minimized(w))
+        if full == self.dock.get_visible():
+            self.dock.set_visible(not full)
+            if not full:
+                self.dock.reshape()
+        self.bar.set_visible(not full or self.peek)
+        if not full:
+            self.peek = False
+
+    def _peek_bar(self):
+        """In full screen, touching the top edge reveals the menu bar."""
+        if not self.dock.get_visible():
+            _d, _x, y = self.pointer()
+            y -= self.kit.mon.y
+            want = y <= 0 or (self.peek and (
+                y < self.bar.h * 1.5
+                or self.bar.menubar.get_selected_item() is not None))
+            if want != self.peek:
+                self.peek = want
+                self.bar.set_visible(want)
+                if want:
+                    self.bar.get_window().raise_()
+        return True
+
+    # ---- helpers
+    def active(self):
+        """The focused window, even while a menu has the keyboard."""
+        if self.win and self.win in self.screen.get_windows():
+            return self.win
+        self.win = None
+        return None
+
+    def pointer(self):
+        dev = self.disp.get_default_seat().get_pointer()
+        _s, x, y = dev.get_position()
+        return dev, x, y
+
+    def modifiers(self):
+        down = self.keys.down()
+        from xkeys import MODS
+        out = Gdk.ModifierType(0)
+        for name in MODS:
+            if self.keys.code(name) in down:
+                if name.startswith("Super"):
+                    out |= Gdk.ModifierType.MOD4_MASK
+                elif name.startswith(("Alt", "Meta")):
+                    out |= Gdk.ModifierType.MOD1_MASK
+        return out
+
+    def now(self):
+        return GdkX11.x11_get_server_time(self.bar.get_window())
+
+    def minimized(self, w):
+        return w.is_minimized() or self.keys.iconic(w.get_xid())
+
+    def space(self):
+        ws = self.screen.get_active_workspace()
+        return ws.get_number() if ws else 0
+
+    def stacked(self, space=None):
+        """Visible windows on a Space, topmost first."""
+        ws = (self.screen.get_active_workspace() if space is None
+              else self.screen.get_workspace(space))
+        return [w for w in reversed(self.screen.get_windows_stacked())
+                if self.apps.wanted(w) and not self.minimized(w)
+                and ws and w.is_on_workspace(ws)]
+
+    def activate(self, w):
+        self.apps.hidden.discard(w.get_xid())
+        t = self.now()
+        ws = w.get_workspace()
+        if ws and ws != self.screen.get_active_workspace():
+            ws.activate(t)
+        w.activate(t)
+
+    def activate_app(self, app):
+        """Bring every window of a program forward, most recent on top."""
+        wins = app.windows
+        hidden = [w for w in wins if w.get_xid() in self.apps.hidden]
+        for w in hidden:
+            self.apps.hidden.discard(w.get_xid())
+            w.unminimize(self.now())
+        up = [w for w in wins if not self.minimized(w) or w in hidden]
+        if not up:
+            self.activate(wins[0])
+            return
+        here = up[0].get_workspace()
+        for w in reversed(up[1:]):
+            if w.get_workspace() == here:
+                self.fv.send("Raise", w.get_xid())
+        self.activate(up[0])
+
+    def hide(self, app):
+        for w in app.windows:
+            if not self.minimized(w):
+                self.apps.hidden.add(w.get_xid())
+                w.minimize()
+        self._windows_changed()
+
+    def quit(self, app):
+        for w in list(app.windows):
+            w.close(self.now())
+
+    def window_command(self, cmd):
+        w = self.active()
+        if w:
+            self.fv.send(cmd, w.get_xid())
+
+    def type_to_app(self, combo):
+        a = self.front
+        keys = translate(combo, a.key if a else "", self.apps.is_terminal(a))
+        if keys.startswith("!"):
+            system.spawn(keys[1:])
+        elif keys:
+            self.keys.send(keys)
+
+    def open_uri(self, uri):
+        if uri.startswith("trash:"):
+            system.spawn(app_cmd(self.cp, "files") + " trash:///")
+            return
+        try:
+            Gio.AppInfo.launch_default_for_uri(uri, None)
+        except GLib.Error as e:
+            print("MacShell:", e.message)
+
+    def open_path(self, path):
+        self.open_uri(Gio.File.new_for_path(path).get_uri())
+
+    def reveal(self, path):
+        """Show a file in the file manager, selected if it knows how."""
+        uri = Gio.File.new_for_path(path).get_uri()
+        try:
+            Gio.bus_get_sync(Gio.BusType.SESSION).call_sync(
+                "org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+                "org.freedesktop.FileManager1", "ShowItems",
+                GLib.Variant("(ass)", ([uri], "")), None,
+                Gio.DBusCallFlags.NONE, 3000, None)
+        except GLib.Error:
+            self.open_path(os.path.dirname(path))
+
+    def copy(self, text):
+        cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        cb.set_text(text, -1)
+
+    # ---- commands
+    def command(self, line):
+        name, _, arg = line.strip().partition(" ")
+        f = getattr(self, "do_" + name.replace("-", "_"), None)
+        if f:
+            f(arg.strip())
+        else:
+            print("MacShell: unknown command:", line)
+
+    def do_key(self, combo):
+        if self.cp.getboolean("general", "cmd_shortcuts", fallback=True):
+            self.type_to_app(combo)
+
+    def do_click(self, mod):
+        """Cmd+click: programs expect Ctrl+click, e.g. to open a new tab."""
+        on = self.cp.getboolean("general", "cmd_shortcuts", fallback=True)
+        # A moment's wait lets fvwm finish with the real click first.
+        GLib.timeout_add(20, lambda: self.keys.click(
+            1, mod if on and mod else None) and False)
+
+    def do_spotlight(self, _a):
+        if isinstance(Popup.current, Spotlight):
+            Popup.current.close()
+        else:
+            Spotlight(self).open()
+
+    def do_launchpad(self, _a):
+        if isinstance(Popup.current, Launchpad):
+            Popup.current.close()
+        else:
+            Launchpad(self).open()
+
+    def do_switcher(self, arg):
+        step = -1 if arg == "prev" else 1
+        if isinstance(Popup.current, Switcher):
+            Popup.current.step(step)
+            return
+        if not self.apps.running:
+            return
+        # From the desktop there is no "current" program to skip over.
+        s = Switcher(self, step if self.front else min(0, step))
+        s.open()
+
+    def do_cycle(self, arg):
+        """Cmd+`: next window of the same program."""
+        a = self.front
+        if a:
+            wins = sorted((w for w in a.windows if not self.minimized(w)),
+                          key=lambda w: w.get_xid())
+            cur = self.active()
+            if len(wins) > 1 and cur in wins:
+                i = wins.index(cur) + (-1 if arg == "prev" else 1)
+                self.activate(wins[i % len(wins)])
+
+    def do_mission(self, _a, app=None):
+        if isinstance(Popup.current, Mission):
+            Popup.current.close()
+            return
+        wins = [w for w in self.stacked() if not app or w in app.windows]
+        self.keys.redirect(True)        # so covered windows have contents
+
+        def shoot():
+            self.shots = {}
+            for w in wins:
+                shot = self.capture(w.get_xid())
+                if shot:
+                    self.shots[w.get_xid()] = shot
+            m = Mission(self, app)
+            m.on_close = self.shots.clear
+            m.open()
+            GLib.timeout_add(60, lambda: self.keys.redirect(False))
+            return False
+        GLib.timeout_add(110 if len(wins) > 1 else 1, shoot)
+
+    def capture(self, xid):
+        frame = self.keys.frame_of(xid)
+        Gdk.error_trap_push()
+        shot = None
+        try:
+            gw = GdkX11.X11Window.foreign_new_for_display(self.disp, frame)
+            if gw:
+                _o, x, y = gw.get_origin()
+                w, h = gw.get_width(), gw.get_height()
+                pb = Gdk.pixbuf_get_from_window(gw, 0, 0, w, h)
+                if pb:
+                    s = Gdk.cairo_surface_create_from_pixbuf(pb, 1, None)
+                    shot = (s, (x, y, w, h))
+        except TypeError:
+            pass
+        if Gdk.error_trap_pop():
+            return None
+        return shot
+
+    def do_expose(self, key):
+        app = self.apps.running.get(key) if key else self.front
+        if app:
+            self.do_mission("", app)
+
+    def do_desktop(self, _a):
+        """F11: move everything out of the way, and back again."""
+        wins = self.stacked()
+        if wins:
+            self.shown_desktop = wins
+            for w in wins:
+                self.apps.hidden.add(w.get_xid())
+                w.minimize()
+        else:
+            live = self.screen.get_windows()
+            for w in reversed(self.shown_desktop):
+                if w in live and self.minimized(w):
+                    self.apps.hidden.discard(w.get_xid())
+                    w.unminimize(self.now())
+            self.shown_desktop = []
+
+    def do_menubar(self, _a):
+        self.bar.focus()
+
+    def do_quit(self, _a):
+        if self.front:
+            self.quit(self.front)
+
+    def do_close(self, _a):
+        """Cmd+W closes a tab in programs that have them, else the window."""
+        tabbed = {"firefox", "chromium", "google-chrome", "thunar", "geany",
+                  "featherpad", "brave-browser", "code", "firefox-esr"}
+        a = self.front
+        if a and (a.key in tabbed or self.apps.is_terminal(a)):
+            self.type_to_app("ctrl+w")
+        else:
+            w = self.active()
+            if w:
+                w.close(self.now())
+
+    def do_hide(self, _a):
+        if self.front:
+            self.hide(self.front)
+
+    def do_hide_others(self, _a):
+        for a in list(self.apps.running.values()):
+            if a is not self.front:
+                self.hide(a)
+
+    def do_show_all(self, _a):
+        for a in self.apps.running.values():
+            for w in a.windows:
+                if w.get_xid() in self.apps.hidden:
+                    self.apps.hidden.discard(w.get_xid())
+                    w.unminimize(self.now())
+
+    def do_fullscreen(self, xid):
+        w = (Wnck.Window.get(int(xid, 0)) if xid
+             else self.active())
+        if w:
+            w.set_fullscreen(not w.is_fullscreen())
+
+    def do_newfolder(self, _a):
+        d = (GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP)
+             or GLib.get_home_dir())
+        path, n = os.path.join(d, "untitled folder"), 2
+        while os.path.exists(path):
+            path, n = os.path.join(d, f"untitled folder {n}"), n + 1
+        os.makedirs(path)
+        self.open_path(d)
+
+    def do_volume(self, arg):
+        def work():
+            level, muted = system.volume() or (0, True)
+            if arg == "mute":
+                system.set_volume(mute=not muted)
+            else:
+                system.set_volume(level + (1 if arg == "up" else -1) / 16,
+                                  False)
+            return system.volume()
+        system.background(work, lambda v: v and Hud.show_level(
+            self.kit, "volume", *v))
+
+    def do_brightness(self, arg):
+        b = system.brightness()
+        if b is not None:
+            b = max(1 / 16, min(1, b + (1 if arg == "up" else -1) / 16))
+            system.set_brightness(b)
+            Hud.show_level(self.kit, "brightness", b)
+
+    def do_screenshot(self, arg):
+        """screen, area or window, optionally followed by "copy"."""
+        kind, _, copy = arg.partition(" ")
+        if isinstance(Popup.current, Selector):
+            Popup.current.close()
+            return
+        root = Gdk.get_default_root_window()
+        pb = Gdk.pixbuf_get_from_window(root, 0, 0, root.get_width(),
+                                        root.get_height())
+        if kind == "area":
+            Selector(self, pb, bool(copy)).open()
+        elif kind == "window":
+            w = self.active()
+            if w:
+                self.shoot_window(w, bool(copy))
+        else:
+            self.save_shot(pb, bool(copy))
+
+    def shoot_window(self, w, copy):
+        """Picture a whole window, even the parts other windows cover."""
+        self.keys.redirect(True)
+
+        def shoot():
+            shot = self.capture(w.get_xid())
+            self.keys.redirect(False)
+            if shot:
+                surf, (_x, _y, ww, h) = shot
+                out = cairo.ImageSurface(cairo.FORMAT_ARGB32, ww, h)
+                c = cairo.Context(out)
+                r = 0 if w.is_fullscreen() else self.kit.px(10)
+                rounded(c, 0, 0, ww, h, r)
+                c.clip()
+                c.set_source_surface(surf, 0, 0)
+                c.paint()
+                self.save_shot(Gdk.pixbuf_get_from_surface(out, 0, 0, ww, h),
+                               copy)
+            return False
+        GLib.timeout_add(110, shoot)
+
+    def save_shot(self, pb, copy):
+        d = (GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP)
+             or GLib.get_home_dir())
+        name = time.strftime("Screenshot %Y-%m-%d at %-I.%M.%S %p")
+        path = os.path.join(GLib.get_user_runtime_dir() if copy else d,
+                            name + ".png")
+        n = 2
+        while os.path.exists(path):
+            path = os.path.join(os.path.dirname(path), f"{name} ({n}).png")
+            n += 1
+
+        def work():
+            try:
+                pb.savev(path, "png", ["compression"], ["3"])
+            except GLib.Error as e:
+                print("MacShell: screenshot:", e.message)
+                return
+            if copy:
+                subprocess.run(["xclip", "-selection", "clipboard", "-t",
+                                "image/png", "-i", path])
+                os.unlink(path)
+        system.background(work)
+
+    def do_wallpaper(self, _a):
+        dlg = Gtk.FileChooserNative(title="Choose a Wallpaper",
+                                    accept_label="Choose",
+                                    action=Gtk.FileChooserAction.OPEN)
+        f = Gtk.FileFilter()
+        f.set_name("Images")
+        f.add_pixbuf_formats()
+        dlg.add_filter(f)
+        if dlg.run() == Gtk.ResponseType.ACCEPT:
+            save_state("general", "wallpaper", dlg.get_filename())
+            self.fv.send("Restart")
+        dlg.destroy()
+
+    def do_appearance(self, arg):
+        new = arg or ("light" if self.theme.dark else "dark")
+        save_state("general", "appearance", new)
+        self.fv.send("Restart")
+
+    def do_prefs(self, _a):
+        self.open_path(os.path.join(ROOT, "settings.ini"))
+
+    def do_dock_autohide(self, _a):
+        on = not self.dock.autohide
+        save_state("dock", "autohide", "yes" if on else "no")
+        self.cp.set("dock", "autohide", "yes" if on else "no")
+        self.dock.set_autohide(on)
+        size = 0 if on else self.kit.px(
+            self.cp.getint("dock", "size", fallback=48) + 20)
+        self.fv.send("EwmhBaseStruts screen $[monitor.primary] 0 0 "
+                     f"{self.theme.bar_h} {size}")
+
+    def do_emptytrash(self, _a):
+        confirm(self.kit, "Empty the Trash?",
+                "Items in the Trash will be permanently erased. "
+                "You can\u2019t undo this action.", "Empty Trash",
+                lambda: (system.spawn("gio trash --empty"),
+                         GLib.timeout_add(900, lambda:
+                                          self.dock.check_trash() and False)))
+
+    def do_lock(self, _a):
+        system.spawn(app_cmd(self.cp, "lock"))
+
+    def do_sleep(self, _a):
+        system.spawn("systemctl suspend")
+
+    def do_logout(self, _a):
+        confirm(self.kit, "Log out now?", "Open programs will be closed. "
+                "Unsaved work may be lost.", "Log Out",
+                lambda: self.fv.send("Quit"))
+
+    def do_restart(self, _a):
+        confirm(self.kit, "Restart this computer?", "Open programs will be "
+                "closed. Unsaved work may be lost.", "Restart",
+                lambda: system.spawn("systemctl reboot"))
+
+    def do_shutdown(self, _a):
+        confirm(self.kit, "Shut down this computer?", "Open programs will be "
+                "closed. Unsaved work may be lost.", "Shut Down",
+                lambda: system.spawn("systemctl poweroff"))
+
+    def dialog(self, title, w, h):
+        """An ordinary decorated window belonging to the shell."""
+        win = Gtk.Window(title=title, resizable=False)
+        win.set_wmclass("Finder", "MacShellDialog")
+        win.get_style_context().add_class("plain")
+        win.set_size_request(self.kit.px(w), self.kit.px(h))
+        win.set_type_hint(Gdk.WindowTypeHint.DIALOG)
+        win.connect("key-press-event", lambda _w, e: e.keyval ==
+                    Gdk.KEY_Escape and (win.destroy() or True))
+        return win
+
+    def do_about(self, _a):
+        model, info = system.about()
+        px = self.kit.px
+        win = self.dialog("", 290, 400)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(4),
+                      margin=px(22))
+        s = cairo.ImageSurface(cairo.FORMAT_ARGB32, px(170), px(116))
+        c = cairo.Context(s)
+        rounded(c, px(17), 0, px(136), px(94), px(7))
+        c.set_source_rgb(.08, .08, .09)
+        c.fill()
+        c.save()
+        rounded(c, px(22), px(5), px(126), px(84), px(3))
+        c.clip()
+        c.translate(px(22), px(5))
+        wall = self.kit.wall
+        c.scale(px(126) / wall.get_width(), px(84) / wall.get_height())
+        c.set_source_surface(wall, 0, 0)
+        c.paint()
+        c.restore()
+        rounded(c, 0, px(94), px(170), px(8), px(4))
+        c.set_source_rgb(.68, .69, .72)
+        c.fill()
+        box.pack_start(Gtk.Image.new_from_surface(s), False, False, 0)
+        box.pack_start(label(model, "big", wrap=True, max_width_chars=16,
+                             justify=Gtk.Justification.CENTER), 0, 0, 0)
+        grid = Gtk.Grid(column_spacing=px(8), row_spacing=px(3),
+                        halign=Gtk.Align.CENTER, margin_top=px(12))
+        for i, (k, v) in enumerate(info.items()):
+            grid.attach(label(k, "sub", xalign=1), 0, i, 1, 1)
+            grid.attach(label(v, "sub", xalign=0, wrap=True,
+                              max_width_chars=22), 1, i, 1, 1)
+        box.pack_start(grid, False, False, 0)
+        win.add(box)
+        win.show_all()
+        win.present()
+
+    def do_forcequit(self, _a):
+        px = self.kit.px
+        win = self.dialog("Force Quit Applications", 340, 330)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=px(10),
+                      margin=px(16))
+        box.pack_start(label("If a program doesn\u2019t respond, select its "
+                             "name and click Force Quit.", "sub", wrap=True,
+                             xalign=0, max_width_chars=40), False, False, 0)
+        lst = Gtk.ListBox()
+        for a in list(self.apps.running.values()):
+            row = Gtk.ListBoxRow()
+            row.app = a
+            b = Gtk.Box(spacing=px(8))
+            b.pack_start(Gtk.Image.new_from_surface(
+                self.kit.app_tile(a, px(20))), False, False, 0)
+            b.pack_start(label(a.name, xalign=0), True, True, 0)
+            row.add(b)
+            lst.add(row)
+        sw = Gtk.ScrolledWindow()
+        sw.add(lst)
+        box.pack_start(sw, True, True, 0)
+
+        def kill():
+            row = lst.get_selected_row()
+            if row:
+                for w in row.app.windows:
+                    self.fv.send("Destroy", w.get_xid())
+                lst.remove(row)
+        b = button("Force Quit", kill, True)
+        b.set_halign(Gtk.Align.END)
+        box.pack_end(b, False, False, 0)
+        win.add(box)
+        win.show_all()
+        win.present()
+
+
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+shell = Shell()
+Gtk.main()
