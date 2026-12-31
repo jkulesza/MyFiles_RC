@@ -1,9 +1,17 @@
-"""Drag a window to the left or right edge to fill that half of the screen."""
+"""Drag a window to a screen edge to tile it.
+
+Left or right fills that half.  Top fills the space between the menu bar and the
+Dock, which is not the green button's full screen.
+"""
 import cairo
 from gi.repository import Gdk, GLib, Gtk
 
 from common import hexrgb
 from ui import rounded
+
+
+# MacTile arguments: width%, height%, x%, y%
+LEFT, RIGHT, FILL = (50, 100, 0, 0), (50, 100, 50, 0), (100, 100, 0, 0)
 
 
 class Preview(Gtk.Window):
@@ -62,6 +70,7 @@ class Snap:
         self.win = self.zone = self.preview = None
         self.known = {}         # window -> last geometry
         self.grip = (0, 0)
+        self.last, self.still, self.settled = None, 0, False
 
     def watch(self, win):
         self.known[win.get_xid()] = win.get_geometry()
@@ -89,11 +98,27 @@ class Snap:
                         and new[1] - 40 <= y <= new[1] + new[3] + 40)):
             return
         self.win, self.grip = win, (x - new[0], y - new[1])
+        self.last, self.still, self.settled = None, 0, False
         GLib.timeout_add(16, self._poll)
+
+    def settle(self, x, y):
+        """Note where the window is held, once it has caught up.
+
+        In a quick drag the pointer is well ahead of the first move we hear of.
+        At an edge only the first pause counts: a later jump is Escape.
+        """
+        g = self.known.get(self.win.get_xid())
+        now = x, y, g
+        self.still = self.still + 1 if now == self.last else 0
+        self.last = now
+        if g and self.still >= 3 and not (self.settled and self.zone):
+            self.grip, self.settled = (x - g[0], y - g[1]), True
 
     def held(self, x, y):
         """Still following the pointer?  (Not after Escape, or a resize.)"""
         g = self.known.get(self.win.get_xid())
+        if not self.settled:
+            return bool(g)      # let go before it could be told
         slack = self.kit.px(40)
         return bool(g) and (abs(x - g[0] - self.grip[0]) < slack
                             and abs(y - g[1] - self.grip[1]) < slack)
@@ -104,22 +129,31 @@ class Snap:
         zone = None
         if m.y <= y < m.y + m.height:
             if m.x <= x <= m.x + 2:
-                zone = 0
+                zone = LEFT
             elif m.x + m.width - 3 <= x < m.x + m.width:
-                zone = 1
+                zone = RIGHT
+            elif (m.x <= x < m.x + m.width
+                    and y < max(self.shell.work_area()[0], m.y + 3)):
+                zone = FILL
         if down:
             if zone != self.zone:
                 self.zone = zone
                 self.show()
+            self.settle(x, y)
             return True
         # Let go: fvwm needs a moment to finish its own move.
-        win, zone = self.win, self.zone if self.held(x, y) else None
+        win, held = self.win, self.held(x, y)
+        zone = self.zone if held else None
         self.zone = None
         self.show()
         self.win = None
         if zone is not None and win.get_xid() in self.known:
             GLib.timeout_add(60, lambda: self.shell.fv.send(
-                f"MacTile 50 100 {50 * zone} 0", win.get_xid()) and False)
+                "MacTile %d %d %d %d" % zone, win.get_xid()) and False)
+        elif held and win.is_maximized():
+            # Dragged by its own header, so MacMove did not restore its size.
+            GLib.timeout_add(60, lambda: self.shell.fv.send(
+                "MacUntile", win.get_xid()) and False)
         return False
 
     def show(self):
@@ -132,6 +166,7 @@ class Snap:
             self.preview = Preview(self.kit)
         m, gap = self.kit.mon, self.kit.px(5)
         top, bottom = self.shell.work_area()
-        w = m.width // 2
-        self.preview.place(m.x + self.zone * w + gap, top + gap,
-                           w - 2 * gap, bottom - top - 2 * gap)
+        wide, _high, left, _top = self.zone     # all are full height
+        self.preview.place(m.x + m.width * left // 100 + gap, top + gap,
+                           m.width * wide // 100 - 2 * gap,
+                           bottom - top - 2 * gap)

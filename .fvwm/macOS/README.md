@@ -77,8 +77,9 @@ Two-finger gestures are left to programs: Firefox has back, forward and zoom.
 `natural_scrolling` in `settings.ini` sets which way two-finger scrolling goes.
 How far to swipe or pinch is set at the top of `lib/gestures.py`.
 
-Windows: drag one to the left or right edge of the screen to fill that half;
-drag it away again to get its old size back. Escape cancels a drag.
+Windows: drag one to the left or right edge of the screen to fill that half,
+or up to the menu bar to fill the space between it and the Dock (not full
+screen). Drag it away again to get its old size back. Escape cancels a drag.
 
 Dock: drag an icon sideways to move it, or up and off the Dock to remove it.
 Dragging an open program that is not kept in the Dock keeps it there. Right-click

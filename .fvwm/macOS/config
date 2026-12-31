@@ -150,7 +150,7 @@ AddToFunc   MacRaiseMove
 + D MacZoom
 
 # A zoomed or tiled window gets its old size back when it is dragged away.
-# (Dropping a window at the left or right edge is handled by lib/snap.py.)
+# (Dropping a window at a screen edge is handled by lib/snap.py.)
 DestroyFunc MacMove
 AddToFunc   MacMove
 + I ThisWindow (Maximized) MacUntile
