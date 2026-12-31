@@ -35,7 +35,8 @@ from overlay import Hud, Launchpad, Mission, Spotlight, Switcher
 from selector import Selector
 from sleeplock import SleepLock
 from snap import Snap
-from thumbs import Thumbs
+from spaces import Spaces
+from thumbs import Thumbs, foreign
 from titlebar import FullTitle
 from touchpad import Scrolling
 from wallpaper import Wallpaper
@@ -60,6 +61,9 @@ class Shell:
         s.set_property("gtk-xft-dpi", 96 * 1024)    # sizes here are in pixels
         disp = Gdk.Display.get_default()
         self.disp = disp
+        # Other programs' windows can close at any moment, also while GDK holds
+        # a picture of one.  Such X errors must not end the shell.
+        Gdk.error_trap_push()
         mon = disp.get_primary_monitor() or disp.get_monitor(0)
         self.kit = Kit(self.theme, mon.get_geometry())
         self.keys = XKeys(lambda ms, f: GLib.timeout_add(
@@ -81,6 +85,7 @@ class Shell:
         self.dock = Dock(self)
 
         self.wallpaper = Wallpaper(self)
+        self.spaces = Spaces(self)
         self.snap = Snap(self)
         self.thumbs = Thumbs(self, Mission.space_height(self.kit))
         for user in (self.snap, self.thumbs):
@@ -92,7 +97,9 @@ class Shell:
         self.screen.connect("window-opened", self._watch)
         self.screen.connect("active-window-changed", self._active_changed)
         self.screen.connect("active-workspace-changed",
-                            lambda *_a: self.check_fullscreen())
+                            self._space_changed)
+        for sig in ("workspace-created", "workspace-destroyed"):
+            self.screen.connect(sig, self._windows_changed)
         for w in self.screen.get_windows():
             self._watch(None, w)
         Gio.AppInfoMonitor.get().connect("changed", self._apps_changed)
@@ -111,6 +118,7 @@ class Shell:
                 print("MacShell: no lock on sleep:", e.message)
         self.fv.ready()
         self.fv.send("All (Iconic) SendToModule MacShell iconified $[w.id]")
+        self.fv.send("SendToModule MacShell spaces-ready")
 
     # ---- events
     def _from_fvwm(self, _fd, _cond):
@@ -141,8 +149,13 @@ class Shell:
         self.apps.refresh(self.screen)
         self.dock.rebuild()
         self.bar.update_windows()
+        self.spaces.sync()
         self.check_fullscreen()
         return False
+
+    def _space_changed(self, *_a):
+        self.check_fullscreen()
+        self._windows_changed()
 
     def _active_changed(self, *_a):
         win = self.screen.get_active_window()
@@ -162,8 +175,8 @@ class Shell:
 
     # ---- full screen: the bar and Dock step aside, as on a Mac
     def check_fullscreen(self):
-        w = self.active()
-        full = bool(w and w.is_fullscreen() and not self.minimized(w))
+        w = self.full_window()
+        full = bool(w)
         if full == self.dock.get_visible():
             self.dock.set_visible(not full)
             if not full:
@@ -172,6 +185,16 @@ class Shell:
         if not full:
             self.peek = False
         self.title.show_for(w if full and self.peek else None)
+
+    def full_window(self):
+        """The full-screen window in view, even if a dialog has the focus."""
+        w = self.spaces.window(self.space())
+        if w:
+            return w
+        w = self.active()       # one that has yet to get its own Space
+        here = self.screen.get_active_workspace()
+        return w if (w and w.is_fullscreen() and not self.minimized(w)
+                     and here and w.is_on_workspace(here)) else None
 
     def _peek_bar(self):
         """In full screen, the top edge reveals the menu and title bars."""
@@ -187,7 +210,7 @@ class Shell:
                 self.bar.set_visible(want)
                 if want:
                     self.bar.get_window().raise_()
-                self.title.show_for(self.active() if want else None)
+                self.title.show_for(self.full_window() if want else None)
         return True
 
     # ---- trackpad
@@ -198,7 +221,7 @@ class Shell:
         elif name in ("left", "right"):     # the Spaces follow the fingers
             if here:
                 here.close()    # fvwm cannot act while it has the pointer
-            self.fv.send(f"MacSpace {1 if name == 'left' else -1}")
+            self.spaces.step(1 if name == "left" else -1)
         elif name == "up":
             if not isinstance(here, Mission):
                 self.command("mission")
@@ -438,7 +461,7 @@ class Shell:
         Gdk.error_trap_push()
         shot = None
         try:
-            gw = GdkX11.X11Window.foreign_new_for_display(self.disp, frame)
+            gw = foreign(self.disp, frame)
             if gw:
                 _o, x, y = gw.get_origin()
                 w, h = gw.get_width(), gw.get_height()
@@ -463,6 +486,9 @@ class Shell:
 
     def do_desktop(self, _a):
         """F11: move everything out of the way, and back again."""
+        if self.space():
+            self.spaces.go(0)
+            return
         wins = self.stacked()
         if wins:
             self.shown_desktop = wins
@@ -476,6 +502,17 @@ class Shell:
                     self.apps.hidden.discard(w.get_xid())
                     w.unminimize(self.now())
             self.shown_desktop = []
+
+    def do_space(self, arg):
+        """next, prev, or a number counted from the left."""
+        if arg in ("next", "prev"):
+            self.spaces.step(1 if arg == "next" else -1)
+        elif arg.isdigit():
+            self.spaces.nth(int(arg) - 1)
+
+    def do_spaces_ready(self, _a):
+        self.spaces.ready = True
+        self._windows_changed()
 
     def do_menubar(self, _a):
         self.bar.focus()

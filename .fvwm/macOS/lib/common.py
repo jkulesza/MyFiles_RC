@@ -7,7 +7,6 @@ import subprocess
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, "cache")
 STATE = os.path.join(ROOT, "state.ini")
-SPACES = 4
 
 
 def load():

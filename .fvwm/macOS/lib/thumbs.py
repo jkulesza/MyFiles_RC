@@ -12,6 +12,17 @@ from gi.repository import Gdk, GdkX11, GLib
 EVERY = 3000        # ms between pictures
 
 
+def foreign(disp, xid):
+    """Another program's window, for copying.
+
+    GDK remembers its size from the first time, so ask to hear of changes.
+    """
+    gw = GdkX11.X11Window.foreign_new_for_display(disp, xid)
+    if gw:
+        gw.set_events(gw.get_events() | Gdk.EventMask.STRUCTURE_MASK)
+    return gw
+
+
 class Thumbs:
     def __init__(self, shell, height):
         """height: how tall a whole desktop is drawn, in pixels."""
@@ -26,18 +37,26 @@ class Thumbs:
 
     def _soon(self):
         self.timer = 0
-        self._tick()
+        self.leaving()
         return False
+
+    def leaving(self):
+        """One picture of what is in view, full screen or not."""
+        if not self.shell.busy():
+            self.look()
 
     def _tick(self):
         sh = self.shell
         # Full screen usually means video or a game: leave those in peace.
         if sh.dock.get_visible() and not sh.busy():
-            # Without a compositor, covered windows have no contents to copy.
-            whole = Gdk.Screen.get_default().is_composited()
-            top = sh.stacked()
-            self.take(top if whole else top[:1])
+            self.look()
         return True
+
+    def look(self):
+        # Without a compositor, covered windows have no contents to copy.
+        whole = Gdk.Screen.get_default().is_composited()
+        top = self.shell.stacked()
+        self.take(top if whole else top[:1])
 
     def take(self, wins):
         for w in wins:
@@ -62,7 +81,7 @@ class Thumbs:
         frame = sh.keys.frame_of(xid)
         Gdk.error_trap_push()
         try:
-            gw = GdkX11.X11Window.foreign_new_for_display(sh.disp, frame)
+            gw = foreign(sh.disp, frame)
             if gw and gw.is_visible():
                 _o, x, y = gw.get_origin()
                 w, h = gw.get_width(), gw.get_height()

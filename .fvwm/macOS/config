@@ -54,11 +54,10 @@ AddToFunc   StartFunction
 #############################################################################
 
 DesktopSize 1x1
-DesktopName 0 Desktop 1
-DesktopName 1 Desktop 2
-DesktopName 2 Desktop 3
-DesktopName 3 Desktop 4
-EwmhNumberOfDesktops 4 4
+DesktopName 0 Desktop
+# One desktop.  lib/spaces.py adds a desk for each full-screen window, and
+# fvwm raises the number it tells other programs as needed (0 = no limit).
+EwmhNumberOfDesktops 1 0
 EdgeScroll 0 0
 EdgeThickness 0
 
@@ -210,15 +209,6 @@ AddToFunc   MacCenter
     $[math.+.$[wa.x],$[math./.$[math.-.$[wa.width],$[w.width]],2]]p \
     $[math.+.$[wa.y],$[math./.$[math.-.$[wa.height],$[w.height]],2]]p
 
-DestroyFunc MacSpace
-AddToFunc   MacSpace
-+ I GotoDesk $0 0 $[math.-.$[infostore.mac.spaces],1]
-
-DestroyFunc MacMoveToSpace
-AddToFunc   MacMoveToSpace
-+ I ThisWindow MoveToDesk 0 $0
-+ I GotoDesk 0 $0
-
 # Sends a command to the shell module: spotlight, launchpad, mission, ...
 DestroyFunc Mac
 AddToFunc   Mac
@@ -250,17 +240,9 @@ AddToMenu   MacMenuDesktop
 + "Desktop Settings..."     Mac prefs
 + ""                        Nop
 + "Mission Control"         Mac mission
-+ "Spaces"                  Popup MacMenuSpaces
 + ""                        Nop
 + "Reload FVWM"             Restart
 + "Log Out..."              Mac logout
-
-DestroyMenu MacMenuSpaces
-AddToMenu   MacMenuSpaces
-+ "Desktop 1"  GotoDesk 0 0
-+ "Desktop 2"  GotoDesk 0 1
-+ "Desktop 3"  GotoDesk 0 2
-+ "Desktop 4"  GotoDesk 0 3
 
 DestroyMenu MacMenuTile
 AddToMenu   MacMenuTile
@@ -286,19 +268,11 @@ AddToMenu   MacMenuWindow
 + "Zoom"                    MacZoom
 + "Move && Resize"          Popup MacMenuTile
 + ""                        Nop
-+ "Move to Space"           Popup MacMenuMoveSpace
 + "Show on All Spaces"      Stick
 + "Keep on Top"             Layer 0 $[math.-.6,$[w.layer]]
 + ""                        Nop
 + "Close"                   Close
 + "Force Quit"              Destroy
-
-DestroyMenu MacMenuMoveSpace
-AddToMenu   MacMenuMoveSpace
-+ "Desktop 1"  MacMoveToSpace 0
-+ "Desktop 2"  MacMoveToSpace 1
-+ "Desktop 3"  MacMoveToSpace 2
-+ "Desktop 4"  MacMoveToSpace 3
 
 #############################################################################
 # 8. Mouse
@@ -360,12 +334,12 @@ Key Q        A C4  Mac lock
 Key Q        A 4S  Mac logout
 
 # --- Spaces
-Key Left     A C   Function MacSpace -1
-Key Right    A C   Function MacSpace 1
-Key 1        A C   GotoDesk 0 0
-Key 2        A C   GotoDesk 0 1
-Key 3        A C   GotoDesk 0 2
-Key 4        A C   GotoDesk 0 3
+Key Left     A C   Mac space prev
+Key Right    A C   Mac space next
+Key 1        A C   Mac space 1
+Key 2        A C   Mac space 2
+Key 3        A C   Mac space 3
+Key 4        A C   Mac space 4
 
 # --- Window tiling (Sequoia uses Fn-Ctrl; here it is Ctrl-Cmd)
 Key Left     A C4  Current MacTile 50 100 0 0

@@ -493,10 +493,7 @@ class Bar(Gtk.Window):
                     ("Top Left", opt(fv("MacTile 50 50 0 0"))),
                     ("Top Right", opt(fv("MacTile 50 50 50 0"))),
                     ("Bottom Left", opt(fv("MacTile 50 50 0 50"))),
-                    ("Bottom Right", opt(fv("MacTile 50 50 50 50")))]),
-                ("Move to Space", [
-                    (f"Desktop {i + 1}", opt(fv(f"MacMoveToSpace {i}")))
-                    for i in range(4)]), None,
+                    ("Bottom Right", opt(fv("MacTile 50 50 50 50")))]), None,
                 ("Mission Control", lambda: c("mission"), CTRL + "\u2191")]
             if app and app.windows:
                 out.append(None)

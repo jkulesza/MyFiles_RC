@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "lib"))
 sys.dont_write_bytecode = True
 import cairo
-from common import CACHE, SPACES, Theme, app, hexrgb
+from common import CACHE, Theme, app, hexrgb
 
 VERSION = "2"       # bump to invalidate cached images
 
@@ -259,7 +259,7 @@ def main():
         dock_h=0 if hide else px(dock + 20),
         fs_menu=px(13), fs_title=px(13),
         pad_v=px(3), pad_menu=px(5), pad_l=px(14), pad_r=px(16), pad_c=px(26),
-        snap=px(8), spaces=SPACES,
+        snap=px(8),
         **{k: c[k] for k in ("title", "title_off", "title_fg", "title_fg_off",
                              "border", "border_off", "menu", "menu_fg",
                              "menu_grey", "menu_line", "window")},

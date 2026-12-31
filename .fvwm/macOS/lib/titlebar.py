@@ -82,7 +82,7 @@ class FullTitle(Gtk.Window):
             return True
         b, self.pressed = self.pressed, None
         self.queue_draw()
-        win = self.shell.active()
+        win = self.shell.full_window()
         if b and b == self.at(e) and win:
             if b == "close":
                 win.close(self.shell.now())

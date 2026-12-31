@@ -11,7 +11,7 @@ from gi.repository import Gdk, GLib, Gtk
 import bar as glyphs
 from apps import RENAME, launch
 from calc import calculate, convert
-from common import SPACES, app as app_cmd, hexrgb
+from common import app as app_cmd, hexrgb
 from files import FileSearch
 from system import spawn
 from ui import Popup, rounded
@@ -529,6 +529,7 @@ class Mission(Popup):
         self.cards, self.hover = [], None
         self.start, self.leaving = None, None
         self.space = shell.space()
+        self.desks = shell.spaces.all()
         for w in shell.stacked():
             if app and w not in app.windows:
                 continue
@@ -600,9 +601,16 @@ class Mission(Popup):
         px = self.kit.px
         h = self.space_height(self.kit)
         w = h * self.w / self.h
-        gap = px(18)
-        x = (self.w - SPACES * w - (SPACES - 1) * gap) / 2
-        return [(x + i * (w + gap), px(12), w, h) for i in range(SPACES)]
+        gap, n = px(18), len(self.desks)
+        k = min(1, (self.w - gap * (n + 1)) / (n * w))      # many Spaces
+        w, h = w * k, h * k
+        x = (self.w - n * w - (n - 1) * gap) / 2
+        return [(d, x + i * (w + gap), px(12), w, h)
+                for i, d in enumerate(self.desks)]
+
+    def space_name(self, number):
+        win = self.shell.spaces.window(number)
+        return self.shell.apps.app_for(win).name if win else "Desktop"
 
     def paint(self, c):
         k, px, p = self.kit, self.kit.px, self.progress()
@@ -610,11 +618,11 @@ class Mission(Popup):
             c.set_source_rgba(1, 1, 1, .10 * p)
             c.rectangle(0, 0, self.w, self.strip)
             c.fill()
-            for i, (x, y, w, h) in enumerate(self.spaces()):
+            for i, x, y, w, h in self.spaces():
                 y -= (1 - p) * self.strip
                 self.space_thumb(c, i, x, y, w, h)
-                k.text(c, f"Desktop {i + 1}", x + w / 2, y + h + px(13), 12,
-                       (1, 1, 1), align=.5)
+                k.text(c, self.space_name(i), x + w / 2, y + h + px(13), 12,
+                       (1, 1, 1), align=.5, width=w)
         if not self.cards:
             k.text(c, "No Open Windows", self.w / 2, self.h / 2, 20,
                    (1, 1, 1), 300, .5, alpha=.8)
@@ -725,10 +733,10 @@ class Mission(Popup):
 
     def click(self, x, y, _e):
         if self.strip and y < self.strip:
-            for i, (sx, _sy, w, _h) in enumerate(self.spaces()):
+            for i, sx, _sy, w, _h in self.spaces():
                 if sx <= x < sx + w:
                     self.close()
-                    self.shell.fv.send(f"GotoDesk 0 {i}")
+                    self.shell.spaces.go(i)
                     return True
         d = self.hit(x, y)
         self.close()
@@ -744,7 +752,7 @@ class Mission(Popup):
                 and e.state & Gdk.ModifierType.CONTROL_MASK:
             step = 1 if e.keyval == Gdk.KEY_Right else -1
             self.close()
-            self.shell.fv.send(f"MacSpace {step}")
+            self.shell.spaces.step(step)
         return True
 
 

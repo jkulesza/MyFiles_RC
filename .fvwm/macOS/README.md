@@ -49,7 +49,7 @@ Cmd is the Super/Windows key, Option is Alt.
 | Cmd+Q, W, M, H | Quit, close, minimise, hide |
 | Option+Cmd+H, Option+Cmd+Esc | Hide others, Force Quit |
 | Ctrl+Up or F3, Ctrl+Down | Mission Control, windows of this program |
-| Ctrl+Left / Right, Ctrl+1 to 4 | Change Space |
+| Ctrl+Left / Right, Ctrl+1 to 4 | Move between the desktop and full-screen windows |
 | F4, F11 | Launchpad, show desktop |
 | Ctrl+Cmd+F | Full screen (top edge reveals the menu and title bars) |
 | Ctrl+Cmd+Left / Right / Up / C | Left half, right half, fill, centre |
@@ -68,7 +68,7 @@ Trackpad, with three or four fingers (`gestures = no` to stop):
 
 | Gesture | Action |
 |---|---|
-| Swipe left / right | Next / previous Space |
+| Swipe left / right | Next / previous Space (the desktop, then full-screen windows) |
 | Swipe up / down | Mission Control / windows of this program |
 | Pinch / spread | Launchpad / show desktop |
 | Swipe left / right in Launchpad (two fingers or more) | Turn the page |
@@ -76,6 +76,10 @@ Trackpad, with three or four fingers (`gestures = no` to stop):
 Two-finger gestures are left to programs: Firefox has back, forward and zoom.
 `natural_scrolling` in `settings.ini` sets which way two-finger scrolling goes.
 How far to swipe or pinch is set at the top of `lib/gestures.py`.
+
+There is one desktop. A window that goes full screen gets a Space of its own to
+the right of it, which goes away when the window leaves full screen, is minimised
+or closes. Windows opened from there appear on the desktop.
 
 Windows: drag one to the left or right edge of the screen to fill that half,
 or up to the menu bar to fill the space between it and the Dock (not full
