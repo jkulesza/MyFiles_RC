@@ -43,3 +43,5 @@
   enabled = 1
 [mergetool]
   trustExitCode = true
+[init]
+	defaultBranch = main

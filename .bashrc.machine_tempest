@@ -1,9 +1,12 @@
 #!/bin/bash
 
+export BREWDIR="/usr/local/homebrew"
 export FC='gfortran'
 export GIT_SSH=$HOME/bin/turq-ssh-hop.sh
-export PATH="~/Applications/brew/bin:$PATH"
-export EDITOR="~/Applications/brew/bin/vim"
+export PATH=$BREWDIR/bin:$PATH
+export PATH="$HOME/.cargo/bin:$PATH"
+export EDITOR="/usr/local/homebre/bin/vim"
+export ANACONDADIR="$HOME/Applications/anaconda312_2024_10"
 
 # Setup MCNP
 alias mcnp6='/Users/jkulesza/SRC/MCNP_CODE_61_Package/MCNP6_Original/bin/macosx/mcnp6_macosx_x86_64_omp'
@@ -11,4 +14,14 @@ export DATAPATH='/Users/jkulesza/SRC/MCNP_CODE_61_Package/MCNP_DATA'
 
 # Load ADVANTG
 #source /usr/local/advantg/rc
+
+. "$HOME/.cargo/env"
+
+# PATH for MCNP executables
+export PATH
+PATH="/Users/jkulesza/SRC/MCNP_CODE_61_Package/MCNP_CODE/bin:/Users/jkulesza/Applications/anaconda312_2024_10/bin:/Users/jkulesza/Applications/anaconda312_2024_10/condabin:/Users/jkulesza/Applications/brew/bin:/Users/jkulesza/Applications/anaconda312_2024_10/bin:/Users/jkulesza/Applications/LyX.app/Contents/MacOS:/usr/local/homebrew/bin:/Users/jkulesza/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Library/TeX/texbin:/opt/X11/bin:/Library/Apple/usr/bin:/Library/Frameworks/Mono.framework/Versions/Current/Commands:/Users/jkulesza/.cargo/bin:/Applications/iTerm.app/Contents/Resources/utilities"
+
+
+# Increase the stacksize
+ulimit -S -s hard
 

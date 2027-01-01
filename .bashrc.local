@@ -264,13 +264,69 @@ calc() {
   bc -l <<< "$@"
 }
 
+# Function to rename PNG and JPG files by their EXIF date
+# Format: YYYY_MM_DD_HH_MM_SS.extension
 rename_images() {
-  # for fil in *.jpg *.JPG; do datepath="$(identify -verbose $fil \
-  #   | grep DateTimeOri | awk '{print $2"_"$3 }' \
-  #   | sed s%:%_%g)"; mv -v $fil $datepath.jpg; done
-  for fil in "$@"; do datepath="$(identify -verbose $fil \
-    | grep DateTimeOri | awk '{print $2"_"$3 }' \
-    | sed s%:%_%g)"; mv -v $fil $datepath.png; done
+    # Handle glob patterns that don't match any files
+    # ZSH: localoptions makes this setting local to function
+    setopt localoptions nullglob 2>/dev/null
+    # Bash: enable nullglob
+    shopt -s nullglob 2>/dev/null
+
+    local file newname timestamp ext counter exif_date
+
+    # Check if exiftool is installed
+    if ! command -v exiftool &> /dev/null; then
+        echo "Error: exiftool is not installed."
+        echo "Install it with:"
+        echo "  macOS:   brew install exiftool"
+        echo "  Linux:   sudo apt install libimage-exiftool-perl  (Debian/Ubuntu)"
+        echo "           sudo yum install perl-Image-ExifTool     (RHEL/CentOS)"
+        return 1
+    fi
+
+    # Process png and jpg files (various case combinations)
+    for file in *.png *.PNG *.jpg *.JPG *.jpeg *.JPEG; do
+        # Skip if glob didn't match anything
+        [[ -e "$file" ]] || continue
+
+        # Get file extension (preserve original case)
+        ext="${file##*.}"
+
+        # Try to get EXIF DateTimeOriginal first, then CreateDate, then fall back to file modification time
+        exif_date=$(exiftool -s3 -DateTimeOriginal "$file" 2>/dev/null)
+        if [[ -z "$exif_date" ]]; then
+            exif_date=$(exiftool -s3 -CreateDate "$file" 2>/dev/null)
+        fi
+
+        if [[ -n "$exif_date" ]]; then
+            # Convert EXIF date format "YYYY:MM:DD HH:MM:SS" to "YYYY_MM_DD_HH_MM_SS"
+            timestamp=$(echo "$exif_date" | sed 's/[: ]/_/g')
+        else
+            # Fall back to file modification time if no EXIF data
+            timestamp=$(date -r "$file" +"%Y_%m_%d_%H_%M_%S")
+            echo "Warning: No EXIF date for $file, using file modification time"
+        fi
+
+        # Create new filename
+        newname="${timestamp}.${ext}"
+
+        # Handle duplicates by adding a counter suffix
+        counter=1
+        while [[ -e "$newname" && "$newname" != "$file" ]]; do
+            newname="${timestamp}_${counter}.${ext}"
+            ((counter++))
+        done
+
+        # Rename if different from original name
+        if [[ "$newname" != "$file" ]]; then
+            mv "$file" "$newname"
+            echo "Renamed: $file -> $newname"
+        fi
+    done
+
+    # Bash: restore nullglob to default (ZSH localoptions handles this automatically)
+    shopt -u nullglob 2>/dev/null
 }
 
 thumbnail() {
@@ -426,3 +482,4 @@ rename_fidelity() {
         fi
     done
 }
+. "$HOME/.cargo/env"
